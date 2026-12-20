@@ -57,12 +57,12 @@ export function verifiedAudio(line: string, said: string, pcm: Buffer) {
     throw Error("Speech mismatch");
   return pcm;
 }
-async function speak(text: string, voice: string) {
-  spend();
+async function speak(text: string, voice: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   return new Promise<Buffer>((resolve, reject) => {
     const socket = new WebSocket(
       "wss://api.openai.com/v1/realtime?model=" +
-        encodeURIComponent(env.REALTIME_MODEL || "gpt-realtime"),
+        encodeURIComponent(env.REALTIME_MODEL || "gpt-realtime-2.1-mini"),
       { headers: { Authorization: "Bearer " + env.OPENAI_API_KEY } },
     );
     const chunks: Buffer[] = [];
@@ -71,9 +71,11 @@ async function speak(text: string, voice: string) {
       reject(Error("Speech unavailable"));
       socket.terminate();
     };
-    const timeout = setTimeout(fail, 12000);
+    signal?.addEventListener("abort", fail, { once: true });
+    const timeout = setTimeout(fail, 15000);
     socket.on("error", () => reject(Error("Speech connection failed")));
     socket.on("close", () => {
+      signal?.removeEventListener("abort", fail);
       clearTimeout(timeout);
       reject(Error("Speech ended"));
     });
@@ -124,6 +126,65 @@ function wav(pcm: Buffer) {
   writeFileSync("audio/" + name, Buffer.concat([h, pcm]));
   return "/audio/" + name;
 }
+export function demoSpeech(synthesize = speak, save = wav) {
+  let remaining = Number(env.DEMO_TTS_REQUEST_LIMIT);
+  return async (episode: Episode, signal: AbortSignal) => {
+    const lines = episode.cues.filter((c) => c.speaker !== "none");
+    if (
+      !env.OPENAI_API_KEY ||
+      env.DEMO_OPENAI_TTS !== "true" ||
+      !Number.isSafeInteger(remaining) ||
+      remaining < lines.length ||
+      signal.aborted ||
+      episode.cues.some((c) => c.audioUrl)
+    )
+      return;
+    remaining -= lines.length;
+    const stop = new AbortController();
+    const active = AbortSignal.any([
+      signal,
+      stop.signal,
+      AbortSignal.timeout(55000),
+    ]);
+    const audio = new Map<string, Buffer>();
+    let cursor = 0;
+    async function worker() {
+      while (cursor < lines.length) {
+        active.throwIfAborted();
+        const cue = lines[cursor++]!;
+        const pcm = await synthesize(
+          cue.text,
+          cue.speaker === "skeptic" ? "marin" : "cedar",
+          active,
+        );
+        audio.set(cue.id, pcm);
+      }
+    }
+    try {
+      await Promise.all([worker(), worker(), worker()]);
+      active.throwIfAborted();
+      const result = structuredClone(episode);
+      let elapsed = 0;
+      for (const cue of result.cues) {
+        cue.startMs = elapsed;
+        const pcm = audio.get(cue.id);
+        if (pcm) cue.durationMs = Math.ceil(pcm.length / 48) + 650;
+        elapsed += cue.durationMs;
+      }
+      if (elapsed > 120000) return;
+      for (const cue of result.cues) {
+        const pcm = audio.get(cue.id);
+        if (pcm) cue.audioUrl = save(pcm);
+      }
+      return result;
+    } catch {
+      stop.abort();
+      if (!signal.aborted)
+        console.warn("OpenAI narration unavailable. Using local voice.");
+    }
+  };
+}
+
 const jokes: string[] = [];
 export async function prepare(input: Episode) {
   const e = structuredClone(input);
@@ -180,6 +241,7 @@ export async function prepare(input: Episode) {
       c.startMs = start;
       if (c.speaker !== "none") {
         try {
+          spend();
           const pcm = await speak(
             c.text,
             c.speaker === "skeptic" ? "coral" : "cedar",

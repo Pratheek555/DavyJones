@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { CHAT_MESSAGE_LIMIT, type ChatMessage } from "../shared/types";
-import { post, useStation, type Snapshot } from "./playback";
+import { post, useStation, type Snapshot, type QueueItem } from "./playback";
 import "./audience.css";
 
 export function SuggestCase({
@@ -41,6 +41,7 @@ export function SuggestCase({
   }
   return (
     <form
+      id="suggest-case"
       onSubmit={(ev) => {
         ev.preventDefault();
         void submit();
@@ -54,7 +55,10 @@ export function SuggestCase({
       <h2>
         <Plus size={17} /> New case
       </h2>
-      <p>Pick two Wikipedia topics for Davy to connect on air.</p>
+      <p>
+        Pick two Wikipedia topics for Davy to connect on air. Follow your pick
+        in chat for an airtime.
+      </p>
       <div className="inputs">
         <label>
           Topic A
@@ -99,7 +103,7 @@ export function SuggestCase({
 export function AudienceQueue({ s }: { s: Snapshot }) {
   const [notice, msg] = useState("");
   const items = s.queue
-    .filter((q) => !["archived", "playing"].includes(q.state))
+    .filter((q) => !q.automatic && !["archived", "playing"].includes(q.state))
     .reverse()
     .sort((a, b) => Number(!!a.error) - Number(!!b.error));
   return (
@@ -115,7 +119,7 @@ export function AudienceQueue({ s }: { s: Snapshot }) {
         <div key={q.id} className="request">
           <div>
             {q.topics.join(" × ")}
-            <small>{q.error || q.state}</small>
+            <small>{caseStatus(q, s)}</small>
           </div>
           <button
             disabled={q.voted || !!q.error || q.state === "rejected"}
@@ -139,10 +143,48 @@ const messageTime = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
+const airClock = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+export function pinnedRequest(station?: Snapshot) {
+  return station?.queue
+    ?.filter(
+      (q) =>
+        !q.automatic &&
+        !["archived", "failed", "rejected", "playing"].includes(q.state),
+    )
+    .sort((a, b) => (a.airAt ?? Infinity) - (b.airAt ?? Infinity))[0];
+}
+
+export function caseStatus(q: QueueItem, station?: Snapshot) {
+  if (q.state === "playing")
+    return station?.state === "playing" ? "On air now" : "Broadcast paused";
+  if (q.state === "archived") return "Aired";
+  if (q.state === "rejected") return "Declined by the newsroom";
+  if (q.state === "failed") return "No verified story · Try another pair";
+  if (q.airAt) return "Est. airtime · " + airClock.format(q.airAt);
+  if (q.state === "ready") return "Ready · Broadcast paused";
+  const task: Record<string, string> = {
+    Scout: "Checking topics",
+    Researcher: "Tracing links",
+    Showrunner: "Drafting pitches",
+    Skeptic: "Challenging the pitch",
+    Director: "Reviewing the lineup",
+    Editor: "Choosing a story",
+    Writer: "Writing the script",
+    Verifier: "Checking sources",
+  };
+  return q.agent ? q.agent + " · " + task[q.agent] : "Queued for research";
+}
+
 export const ChatPanel = memo(function ChatPanel({
   messages,
   connected,
+  station,
 }: {
+  station?: Snapshot;
   messages?: ChatMessage[];
   connected: boolean;
 }) {
@@ -151,6 +193,8 @@ export const ChatPanel = memo(function ChatPanel({
   const [sending, setSending] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const requests = new Map(station?.queue?.map((q) => [q.id, q]));
+  const pinned = pinnedRequest(station);
 
   useLayoutEffect(() => {
     if (follow.current && log.current)
@@ -178,6 +222,18 @@ export const ChatPanel = memo(function ChatPanel({
         <h3>
           <MessageCircle size={19} /> Live chat
         </h3>
+        {location.pathname === "/" && (
+          <button
+            className="chat-suggest"
+            onClick={() => {
+              document
+                .querySelector<HTMLInputElement>("#suggest-case input")
+                ?.focus();
+            }}
+          >
+            ★ Suggest
+          </button>
+        )}
         <small
           className="chat-connection"
           data-connected={connected}
@@ -186,6 +242,12 @@ export const ChatPanel = memo(function ChatPanel({
           {connected ? "Live" : messages ? "Reconnecting…" : "Connecting…"}
         </small>
       </div>
+      {pinned && (
+        <div className="chat-pinned">
+          <strong>{pinned.topics.join(" × ")}</strong>
+          <span>{caseStatus(pinned, station)}</span>
+        </div>
+      )}
       <div
         className="chat-log"
         tabIndex={0}
@@ -203,7 +265,11 @@ export const ChatPanel = memo(function ChatPanel({
         {messages?.length ? (
           <ol>
             {messages.map((message) => (
-              <li key={message.id}>
+              <li
+                key={message.id}
+                className={message.caseId ? "chat-highlight" : "chat-line"}
+              >
+                {message.caseId && <small>★ Audience pick</small>}
                 <div>
                   <b>{message.author}</b>
                   <time dateTime={new Date(message.sentAt).toISOString()}>
@@ -211,11 +277,24 @@ export const ChatPanel = memo(function ChatPanel({
                   </time>
                 </div>
                 <p>{message.text}</p>
+                {message.caseId && (
+                  <strong>
+                    {requests.has(message.caseId)
+                      ? caseStatus(requests.get(message.caseId)!, station)
+                      : "Past request"}
+                  </strong>
+                )}
               </li>
             ))}
           </ol>
         ) : (
-          messages && <p className="chat-empty">No messages yet. Say hello!</p>
+          messages && (
+            <p className="chat-empty">
+              {station?.episode?.id === "debate"
+                ? "Would you let AI run your country? Join the debate."
+                : "Start the conversation or suggest two topics below."}
+            </p>
+          )
         )}
       </div>
       <form
@@ -425,7 +504,7 @@ export function AudiencePage() {
           </button>
         </div>
         <div className="audience-card" hidden={view !== "chat"}>
-          <ChatPanel messages={chat} connected={chatConnected} />
+          <ChatPanel messages={chat} connected={chatConnected} station={snap} />
         </div>
         <div className="audience-card" hidden={view !== "suggest"}>
           <SuggestCase showDeskLabel={false} />

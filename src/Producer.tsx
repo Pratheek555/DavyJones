@@ -358,6 +358,7 @@ export function Producer({
             <time className="prod-clock">
               {new Date(now).toLocaleTimeString("en-GB")}
             </time>
+            <a className="prod-channel-link" href="/admin">Agent desk</a>
             <a className="prod-channel-link" href="/">
               <ArrowLeft size={16} /> View channel
             </a>
@@ -380,6 +381,7 @@ export function Producer({
           <div className="prod-transport" role="group" aria-label="Broadcast controls">
             {(
               [
+                ["opener", Radio],
                 ["skip", SkipForward],
                 ["hold", Pause],
                 ["resume", Play],

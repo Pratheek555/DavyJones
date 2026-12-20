@@ -601,7 +601,16 @@ function jaccard(a: Set<string>, b: Set<string>): number {
   return shared / (a.size + b.size - shared);
 }
 
-function classifyDomain(title: string): DomainId {
+export function isScoutTopic(title: string) {
+  return (
+    safeTitle(title) &&
+    !GENERIC_BRIDGE_RE.test(title) &&
+    !UNSAFE_SCRIPT_RE.test(title) &&
+    !FACTUAL_CLAIM_RE.test(title)
+  );
+}
+
+export function scoutDomain(title: string): DomainId {
   const ordered: DomainId[] = [
     "culinary",
     "wildlife",
@@ -719,9 +728,9 @@ function scoutEpisode(episode: Episode): ScoutReport | null {
     ? `the direct link between ${leftRaw} and ${rightRaw}`
     : bridgeRaw;
 
-  const leftDomain = classifyDomain(leftRaw);
-  const rightDomain = classifyDomain(rightRaw);
-  const bridgeDomain = directLink ? "general" : classifyDomain(bridgeRaw);
+  const leftDomain = scoutDomain(leftRaw);
+  const rightDomain = scoutDomain(rightRaw);
+  const bridgeDomain = directLink ? "general" : scoutDomain(bridgeRaw);
 
   const genericBridge = !directLink && GENERIC_BRIDGE_RE.test(bridgeRaw);
   const bridgeQuality = genericBridge
@@ -1684,6 +1693,8 @@ function buildReason(
 export function produce(
   episode: Episode,
   recent: Episode[] = [],
+  excludeFormat?: string,
+  recentFormats: string[] = [],
 ): Episode | null {
   const scout = scoutEpisode(episode);
   if (!scout) return null;
@@ -1723,12 +1734,13 @@ export function produce(
   const ranked = [...bestByFormat.values()].sort(
     (a, b) =>
       b.score - a.score ||
+      Number(recentFormats.includes(a.candidate.format)) - Number(recentFormats.includes(b.candidate.format)) ||
       b.novelty - a.novelty ||
       b.grounding - a.grounding ||
       a.candidate.format.localeCompare(b.candidate.format),
   );
 
-  const best = ranked[0];
+  const best = ranked.find(entry => entry.candidate.format !== excludeFormat);
   if (!best || best.score < MIN_ACCEPT_SCORE) {
     return null;
   }
@@ -1737,7 +1749,7 @@ export function produce(
   if (!cues) return null;
 
   const pitches = [
-    ...new Set(ranked.map((entry) => entry.candidate.logline)),
+    ...new Set([best.candidate.logline, ...ranked.map((entry) => entry.candidate.logline)]),
   ];
   if (pitches.length < 3) return null;
 

@@ -1,4 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { creativeStats } from "./creative.js";
+import { adminAllowed, adminChallenge, adminLogin } from "./admin.js";
 import express, {
   type NextFunction,
   type Request,
@@ -38,7 +40,40 @@ export function mountStation(
   station: Station,
   secret?: string,
   audienceOrigin?: string,
+  adminSecret?: string,
 ) {
+  const sessions = new Map<string, number>();
+  const lifetime = 8 * 60 * 60 * 1000;
+  function signIn(res: Response, failed = false) {
+    res.status(401).set({
+      "Cache-Control": "private, no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    }).send(adminLogin(Boolean(adminSecret?.trim()), failed));
+  }
+  app.post("/admin/login", express.urlencoded({extended:false, limit:"4kb"}), (req, res) => {
+    const { username, password } = req.body ?? {};
+    if (username !== "admin" || typeof password !== "string" ||
+        !adminAllowed("Basic " + Buffer.from("admin:" + password).toString("base64"), adminSecret))
+      return signIn(res,true);
+    for (const [id, expires] of sessions) if (expires <= Date.now()) sessions.delete(id);
+    const token = randomUUID();
+    sessions.set(token, Date.now() + lifetime);
+    res.cookie("dj_admin", token, { httpOnly:true, sameSite:"strict", secure:req.secure, maxAge:lifetime });
+    res.set("Cache-Control","private, no-store").redirect(303,"/admin");
+  });
+  app.get(["/admin", "/api/admin/agents"], (req, res, next) => {
+    const token = req.get("cookie")?.match(/(?:^|;\s*)dj_admin=([^;]+)/)?.[1];
+    if ((!token || (sessions.get(token) ?? 0) <= Date.now()) && !adminAllowed(req.get("authorization"), adminSecret)) {
+      if (/^\/admin\/?$/i.test(req.path) && req.accepts("html")) return signIn(res);
+      res.set(adminChallenge).sendStatus(401);
+      return;
+    }
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
+  app.get("/api/admin/agents", (_req, res) => {
+    res.json({ ...station.agentDesk(), creative: creativeStats() });
+  });
   app.get("/producer", (req, res, next) => {
     if (producerAllowed(req)) return next();
     const expected = Buffer.from(

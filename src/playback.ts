@@ -11,6 +11,9 @@ export type ViewEpisode = Episode & {
   editorial?: Editorial;
 };
 export type QueueItem = {
+  automatic?: boolean;
+  agent?: string;
+  airAt?: number;
   id: string;
   topics: string[];
   votes: number;

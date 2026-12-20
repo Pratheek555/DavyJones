@@ -21,6 +21,14 @@ function episode(number: number): Episode {
   };
 }
 
+function aired(number: number): Episode {
+  return { ...episode(number), caseFileStatus: "aired" };
+}
+
+function ready(number: number): Episode {
+  return { ...episode(number), caseFileStatus: "ready" };
+}
+
 function item(episode: Episode, state: string) {
   return { id: episode.id, topics: episode.topics, votes: 0, state, episode };
 }
@@ -65,24 +73,24 @@ test("backfills retained broadcasts and keeps archived cases across playback and
     const backfill = station.caseFiles();
     assert.deepEqual(
       backfill.episodes,
-      Array.from({ length: 49 }, (_, index) => episode(50 - index)),
+      [ready(53), ready(52), ready(51), ...Array.from({ length: 47 }, (_, index) => aired(50 - index))],
     );
-    assert.equal(backfill.next, null);
+    assert.ok(backfill.next);
     station.producer("skip");
     const first = station.caseFiles();
-    assert.equal(first.episodes[0]?.id, "case-51");
-    assert.equal(first.next, null);
+    assert.deepEqual(first.episodes.slice(0, 3), [ready(53), ready(52), aired(51)]);
+    assert.equal(first.next, backfill.next);
     station.producer("skip");
     const page = station.caseFiles();
     assert.deepEqual(
       page.episodes,
-      Array.from({ length: 50 }, (_, index) => episode(52 - index)),
+      [ready(53), aired(52), aired(51), ...Array.from({ length: 47 }, (_, index) => aired(50 - index))],
     );
     assert.ok(page.next);
 
     station.producer("skip");
     const older = station.caseFiles(page.next);
-    assert.deepEqual(older, { episodes: [episode(2)], next: null });
+    assert.deepEqual(older, { episodes: [aired(3), aired(2)], next: null });
     for (let index = 0; index < 10; index++) station.producer("skip");
     // Prune the oldest finished queue entries as well as rolling the history.
     for (let index = 0; index < 7; index++)
@@ -130,12 +138,15 @@ test("serves case files cursors and older case sources over HTTP", async () => {
     const older = await fetch(`${base}/case-files?before=${page.next}`);
     assert.equal(older.status, 200);
     assert.deepEqual(await older.json(), {
-      episodes: [episode(2)],
+      episodes: [aired(3), aired(2)],
       next: null,
     });
     const direct = await fetch(`${base}/case-files/case-2`);
     assert.equal(direct.status, 200);
-    assert.deepEqual(await direct.json(), { episode: episode(2) });
+    assert.deepEqual(await direct.json(), { episode: aired(2) });
+    const upcoming = await fetch(`${base}/case-files/case-53`);
+    assert.deepEqual(await upcoming.json(), { episode: ready(53) });
+    station.producer("reject", "case-53");
     for (const id of ["ident", "case-53", "missing"]) {
       assert.equal((await fetch(`${base}/case-files/${id}`)).status, 404);
     }

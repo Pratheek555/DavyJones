@@ -6,14 +6,27 @@ import { z } from "zod";
 import { makeEpisode, samples } from "../shared/episodes.js";
 import {
   CHAT_HISTORY_LIMIT,
+  type AgentMessage,
   type ChatMessage,
   type Editorial,
   type Episode,
   type Evidence,
   type StationSnapshot,
 } from "../shared/types.js";
+import {
+  challenge,
+  chooseDraft,
+  objectives,
+  memorySchema,
+  memoryLimit,
+  roles,
+  type Memory,
+  type Role,
+  type Work,
+} from "./agents.js";
+import { openingDebate } from "./opener.js";
 import { EditFeed } from "./feed.js";
-import { produce as produceEditorial } from "./newsroom.js";
+import { produce as produceEditorial, scoutDomain } from "./newsroom.js";
 import { safeTitle, safeTopics, titleKey, Wiki } from "./wiki.js";
 
 type QueueState =
@@ -36,6 +49,7 @@ type Item = {
   episode?: Episode;
   editorial?: Editorial;
   automatic?: boolean;
+  work?: Work;
 };
 type Checkpoint = {
   sequence: number;
@@ -48,6 +62,9 @@ type Checkpoint = {
   queue: Item[];
   history: Episode[];
   attemptedPairs?: string[];
+  memory?: Partial<Record<Role, Memory[]>>;
+  retryAt?: number;
+  failures?: number;
   lastError?: string;
 };
 
@@ -73,6 +90,68 @@ const standby: Episode = {
 };
 const pairKey = (topics: [string, string]) =>
   JSON.stringify(topics.map(titleKey).sort());
+const AGENT_HISTORY_LIMIT = 200;
+
+function editorialDecision(episode: Episode) {
+  const decision = episode.editorial;
+  if (!decision)
+    return `Prepare the ${episode.cues.length}-cue script for ${episode.topics.join(" × ")}.`;
+  return [decision.reason, decision.pitches[0]].filter(Boolean).join("\n");
+}
+
+function scriptReview(episode: Episode) {
+  const line = episode.cues?.find((cue) => cue.shot === "cutaway")?.text;
+  return [`Check timing and evidence for ${episode.topics.join(" × ")}.`, line]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function buildWalkthrough() {
+  const sample = samples[0]!;
+  const draft = produceEditorial(sample);
+  if (!draft || !verifyEpisode(draft, sample)) return;
+  const title = sample.topics.join(" × ");
+  return {
+    title,
+    steps: [
+      {
+        from: "Scout",
+        to: "Researcher",
+        message: `Start with the archived pair ${title} and look for a shared link.`,
+      },
+      {
+        from: "Researcher",
+        to: "Showrunner",
+        message: sample.evidence
+          .map((edge) => `${edge.from} → ${edge.to}`)
+          .join("\n"),
+      },
+      { from: "Showrunner", to: "Skeptic", message: editorialDecision(draft) },
+      {
+        from: "Skeptic",
+        to: "Director",
+        message:
+          challenge(draft, []) ??
+          "Pitch reviewed. Check the format against the lineup.",
+      },
+      {
+        from: "Director",
+        to: "Editor",
+        message:
+          "No competing cases in this example. Select the strongest draft.",
+      },
+      { from: "Editor", to: "Writer", message: draft.editorial!.pitches[0]! },
+      { from: "Writer", to: "Verifier", message: scriptReview(draft) },
+      {
+        from: "Verifier",
+        to: "Director",
+        message: `The example passed timing and evidence ID checks. ${draft.cues.length} cues, ${Math.round(duration(draft) / 1000)}s. It stays out of the live queue.`,
+      },
+    ],
+  };
+}
+
+let walkthrough: ReturnType<typeof buildWalkthrough>;
 const active = (item: Item) =>
   !["archived", "rejected", "failed"].includes(item.state);
 export const duration = (episode: Episode) =>
@@ -126,6 +205,42 @@ const episodeSchema = z.object({
     )
     .min(1),
 });
+
+function validWork(work: Work, id: string) {
+  const assignment = work.assignment;
+  if (
+    !assignment ||
+    !roles.includes(assignment.role) ||
+    typeof assignment.message !== "string" ||
+    typeof assignment.from !== "string" ||
+    !Number.isFinite(assignment.at)
+  )
+    return false;
+  for (const ep of [
+    work.template,
+    work.draft,
+    work.prepared,
+    work.original,
+    work.cleared,
+  ]) {
+    if (ep && (ep.id !== id || !episodeSchema.safeParse(ep).success))
+      return false;
+  }
+  if (assignment.role === "Scout" || assignment.role === "Researcher")
+    return true;
+  if (!work.template) return false;
+  if (
+    work.cleared &&
+    (assignment.role !== "Director" ||
+      !verifyEpisode(work.cleared, work.template))
+  )
+    return false;
+  return (
+    assignment.role === "Showrunner" ||
+    assignment.role === "Editor" ||
+    !!work.draft
+  );
+}
 
 function verifyEpisode(
   candidate: unknown,
@@ -216,6 +331,9 @@ export class StationError extends Error {
 }
 
 export type StationQueueView = {
+  automatic?: boolean;
+  agent?: Role;
+  airAt?: number;
   id: string;
   topics: [string, string];
   votes: number;
@@ -232,9 +350,26 @@ export type StationOptions = {
   wikiUserAgent?: string;
   now?: () => number;
   live?: boolean;
+  demo?: boolean;
   fetch?: typeof fetch;
-  prepare?: (episode: Episode) => Promise<Episode>;
-  produce?: (episode: Episode, recent: Episode[]) => Episode | null;
+  prepare?: (
+    episode: Episode,
+    report: (
+      from: string,
+      to: string,
+      message: string,
+      creative?: boolean,
+    ) => void,
+    recentLines: string[],
+    signal: AbortSignal,
+    houseScript: boolean,
+  ) => Promise<Episode>;
+  produce?: (
+    episode: Episode,
+    recent: Episode[],
+    excludeFormat?: string,
+    recentFormats?: string[],
+  ) => Episode | null;
   concurrency?: number;
   bufferSize?: number;
 };
@@ -242,7 +377,9 @@ export type StationOptions = {
 export type StationDatabase = {
   exec: (sql: string) => void;
   prepare: (sql: string) => {
-    get: (...params: (string | number)[]) => Record<string, unknown> | undefined;
+    get: (
+      ...params: (string | number)[]
+    ) => Record<string, unknown> | undefined;
     all: (...params: (string | number)[]) => Record<string, unknown>[];
     run: (...params: (string | number)[]) => void;
   };
@@ -259,6 +396,7 @@ export class Station {
   private chatListeners = new Set<(message: ChatMessage) => void>();
   private timer?: ReturnType<typeof setInterval>;
   private activeTasks = new Map<string, Promise<void>>();
+  private writers = new Map<string, AbortController>();
   private discovering = false;
   private suggestionFailures = 0;
   private closed = false;
@@ -271,17 +409,16 @@ export class Station {
   >();
   private readonly now: () => number;
   private readonly live: boolean;
-  private readonly prepare: (episode: Episode) => Promise<Episode>;
-  private readonly produce: (
-    episode: Episode,
-    recent: Episode[],
-  ) => Episode | null;
+  private readonly demo: boolean;
+  private readonly prepare: NonNullable<StationOptions["prepare"]>;
+  private readonly produce: NonNullable<StationOptions["produce"]>;
   private readonly concurrency: number;
   private readonly bufferSize: number;
   private readonly backgroundTask?: StationOptions["backgroundTask"];
 
   constructor(options: StationOptions) {
     this.now = options.now ?? Date.now;
+    this.demo = options.demo ?? false;
     this.live = options.live ?? false;
     this.prepare = options.prepare ?? (async (episode) => episode);
     this.produce = options.produce ?? produceEditorial;
@@ -319,6 +456,13 @@ export class Station {
       CREATE TABLE IF NOT EXISTS votes (item TEXT NOT NULL, session TEXT NOT NULL, PRIMARY KEY (item, session));
       CREATE TABLE IF NOT EXISTS submissions (client TEXT NOT NULL, submitted_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS submissions_time ON submissions(submitted_at);
+      CREATE TABLE IF NOT EXISTS agent_messages (
+        id INTEGER PRIMARY KEY, sent_at INTEGER NOT NULL, sender TEXT NOT NULL,
+        recipient TEXT NOT NULL, message TEXT NOT NULL, case_id TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, body TEXT NOT NULL, last_aired INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS library_rotation ON library(last_aired);
+      CREATE TABLE IF NOT EXISTS chat_cases (message_id INTEGER PRIMARY KEY, case_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS chat (
         id INTEGER PRIMARY KEY, session TEXT NOT NULL, author TEXT NOT NULL,
         text TEXT NOT NULL, sent_at INTEGER NOT NULL
@@ -329,7 +473,7 @@ export class Station {
     `);
     const freshCheckpoint = (): Checkpoint => ({
       sequence: 0,
-      episode: samples[0]!,
+      episode: this.demo ? openingDebate() : samples[0]!,
       sampleIndex: 0,
       startedAtMs: this.now(),
       heldMs: 0,
@@ -367,6 +511,12 @@ export class Station {
       this.data = freshCheckpoint();
     }
     this.recoverCheckpoint();
+    this.nextSuggestionAt = Number.isFinite(this.data.retryAt)
+      ? Math.min(this.now() + 30_000, this.data.retryAt!)
+      : 0;
+    this.suggestionFailures = Number.isSafeInteger(this.data.failures)
+      ? this.data.failures!
+      : 0;
     this.writeTransaction(() => this.backfillArchive());
     if (
       this.data.state === "playing" &&
@@ -374,29 +524,45 @@ export class Station {
     ) {
       this.advance();
     }
-    this.wiki = new Wiki(options.fetch, {
-      get: (key) => {
-        if (this.closed) return;
-        const row = this.db
-          .prepare("SELECT body FROM cache WHERE key = ?")
-          .get(key);
-        return row ? JSON.parse(String(row.body)) : undefined;
+    if (!this.db.prepare("SELECT id FROM agent_messages LIMIT 1").get())
+      this.reportRotation();
+    this.wiki = new Wiki(
+      options.fetch,
+      {
+        get: (key) => {
+          if (this.closed) return;
+          const row = this.db
+            .prepare("SELECT body FROM cache WHERE key = ?")
+            .get(key);
+          return row ? JSON.parse(String(row.body)) : undefined;
+        },
+        set: (key, value) => {
+          if (this.closed) return;
+          this.db
+            .prepare("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)")
+            .run(key, JSON.stringify(value), this.now());
+          this.db.exec(
+            "DELETE FROM cache WHERE key IN (SELECT key FROM cache ORDER BY cached_at DESC LIMIT -1 OFFSET 2000)",
+          );
+        },
       },
-      set: (key, value) => {
-        if (this.closed) return;
-        this.db
-          .prepare("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)")
-          .run(key, JSON.stringify(value), this.now());
-        this.db.exec(
-          "DELETE FROM cache WHERE key IN (SELECT key FROM cache ORDER BY cached_at DESC LIMIT -1 OFFSET 2000)",
-        );
-      },
-    }, options.wikiUserAgent);
+      options.wikiUserAgent,
+    );
     this.feed = new EditFeed(this.wiki, this.live);
     this.persist();
   }
 
   private recoverCheckpoint() {
+    const memory = this.data.memory;
+    this.data.memory = {};
+    for (const role of roles) {
+      const notes = memory?.[role];
+      if (!Array.isArray(notes)) continue;
+      this.data.memory[role] = notes.slice(0, memoryLimit).flatMap((note) => {
+        const parsed = memorySchema.safeParse(note);
+        return parsed.success ? [parsed.data] : [];
+      });
+    }
     this.data.history = this.data.history
       .filter((ep) => episodeSchema.safeParse(ep).success)
       .slice(0, 20);
@@ -429,10 +595,19 @@ export class Station {
           delete item.episode;
         }
       }
-      if (item.editorial && !editorialSchema.safeParse(item.editorial).success) {
+      if (
+        item.editorial &&
+        !editorialSchema.safeParse(item.editorial).success
+      ) {
         delete item.editorial;
       }
+      if (item.work && !validWork(item.work, item.id)) {
+        item.state = "failed";
+        item.error = "Discarded an invalid saved agent assignment.";
+        delete item.work;
+      }
       if (
+        !item.work &&
         ["researching", "writing", "validating", "synthesizing"].includes(
           item.state,
         )
@@ -453,6 +628,9 @@ export class Station {
         if (seenActivePairs.has(key)) continue;
         seenActivePairs.add(key);
       }
+      if (item.state === "proposed") item.work ??= this.intake(item);
+      if (!active(item) || item.state === "playing" || item.state === "ready")
+        delete item.work;
       cleaned.push(item);
     }
     this.data.queue = cleaned;
@@ -491,50 +669,230 @@ export class Station {
     return () => this.chatListeners.delete(listener);
   }
 
+  private intake(item: Item): Work {
+    return {
+      assignment: {
+        role: "Scout",
+        from: item.automatic ? "Station" : "Audience",
+        at: this.now(),
+        message: `Investigate ${item.topics.join(" × ")}.`,
+      },
+    };
+  }
+
+  private remember(role: Role, note: Memory) {
+    const memory = (this.data.memory ??= {});
+    memory[role] = [note, ...this.recall(role)].slice(0, memoryLimit);
+  }
+
+  private recall(role: Role) {
+    return this.data.memory?.[role] ?? [];
+  }
+
+  agentDesk() {
+    return {
+      agents: roles.map((role) => ({
+        role,
+        objective: objectives[role],
+        memory: this.recall(role),
+        inbox: this.data.queue.flatMap((item) =>
+          item.work?.assignment.role === role
+            ? [
+                {
+                  ...item.work.assignment,
+                  caseId: item.id,
+                  busy: this.activeTasks.has(item.id),
+                },
+              ]
+            : [],
+        ),
+      })),
+      messages: this.agentMessages(),
+      walkthrough: (walkthrough ??= buildWalkthrough()),
+      cases: Object.fromEntries([
+        ...samples.map((ep) => [ep.id, ep.topics.join(" × ")]),
+        ...this.data.queue.map((item) => [item.id, item.topics.join(" × ")]),
+      ]),
+      liveResearch: this.live,
+      inProgress: this.activeTasks.size,
+      ready: this.sorted("ready").length,
+      target: this.bufferSize,
+      retrySeconds: Math.max(
+        0,
+        Math.ceil((this.nextSuggestionAt - this.now()) / 1000),
+      ),
+    };
+  }
+
+  agentMessages(): AgentMessage[] {
+    return this.db
+      .prepare(
+        `SELECT id, sent_at AS at, sender AS "from", recipient AS "to",
+                message, case_id AS caseId
+         FROM agent_messages ORDER BY id DESC LIMIT ?`,
+      )
+      .all(AGENT_HISTORY_LIMIT) as AgentMessage[];
+  }
+
+  private handoff(caseId: string, from: string, to: string, message: string) {
+    const row = this.db
+      .prepare(
+        `INSERT INTO agent_messages (sent_at, sender, recipient, message, case_id)
+         VALUES (?, ?, ?, ?, ?) RETURNING id`,
+      )
+      .get(this.now(), from, to, message.slice(0, 1200), caseId);
+    this.db
+      .prepare("DELETE FROM agent_messages WHERE id <= ?")
+      .run(Number(row!.id) - AGENT_HISTORY_LIMIT);
+  }
+
+  private reportRotation() {
+    const { episode, playingItem, state } = this.data;
+    const title = episode.topics.join(" × ");
+    const source = episode.origin === "sample" ? "archive" : "newsroom";
+    const status = state === "playing" ? "On air" : "Paused";
+    const decision = `${status} from the ${source}: ${title}. ${this.live ? "Check the ready queue for openings." : "Live research is off. Keep the archive in rotation."}`;
+    const caseId = playingItem ?? episode.id;
+    this.handoff(caseId, "Director", "Scout", decision);
+    this.remember("Director", {
+      caseId,
+      decision,
+      topics: episode.topics,
+      format: episode.editorial?.format,
+      at: this.now(),
+    });
+  }
+
   chatHistory(): ChatMessage[] {
     return this.db
-      .prepare("SELECT id, author, text, sent_at AS sentAt FROM chat ORDER BY id DESC LIMIT ?")
+      .prepare(
+        "SELECT id, author, text, sent_at AS sentAt, case_id AS caseId FROM chat LEFT JOIN chat_cases ON message_id = id ORDER BY id DESC LIMIT ?",
+      )
       .all(CHAT_HISTORY_LIMIT)
-      .reverse() as ChatMessage[];
+      .reverse()
+      .map((row) =>
+        row.caseId
+          ? row
+          : {
+              id: row.id,
+              author: row.author,
+              text: row.text,
+              sentAt: row.sentAt,
+            },
+      ) as ChatMessage[];
   }
 
   addChatMessage(session: string, text: string): ChatMessage {
     const sentAt = this.now();
     const previous = this.db
-      .prepare("SELECT sent_at FROM chat WHERE session = ? ORDER BY id DESC LIMIT 1")
+      .prepare(
+        "SELECT sent_at FROM chat WHERE session = ? ORDER BY id DESC LIMIT 1",
+      )
       .get(session);
     if (previous && sentAt - Number(previous.sent_at) < 1000)
-      throw new StationError(429, "Wait a second before sending another message.");
-    const author = "Guest " + createHash("sha256").update(session).digest("hex").slice(0, 6);
-    const inserted = this.db
-      .prepare("INSERT INTO chat (session, author, text, sent_at) VALUES (?, ?, ?, ?) RETURNING id")
-      .get(session, author, text, sentAt);
-    const id = Number(inserted?.id);
-    this.db.prepare("DELETE FROM chat WHERE id <= ?").run(id - CHAT_HISTORY_LIMIT);
-    const message = { id, author, text, sentAt };
+      throw new StationError(
+        429,
+        "Wait a second before sending another message.",
+      );
+    const message = this.storeChat(session, text, sentAt);
     for (const listener of this.chatListeners) listener(message);
     return message;
   }
 
+  private storeChat(
+    session: string,
+    text: string,
+    sentAt: number,
+    caseId?: string,
+  ): ChatMessage {
+    const author =
+      "Guest " + createHash("sha256").update(session).digest("hex").slice(0, 6);
+    const inserted = this.db
+      .prepare(
+        "INSERT INTO chat (session, author, text, sent_at) VALUES (?, ?, ?, ?) RETURNING id",
+      )
+      .get(session, author, text, sentAt);
+    const id = Number(inserted?.id);
+    this.db
+      .prepare("DELETE FROM chat WHERE id <= ?")
+      .run(id - CHAT_HISTORY_LIMIT);
+    this.db
+      .prepare("DELETE FROM chat_cases WHERE message_id <= ?")
+      .run(id - CHAT_HISTORY_LIMIT);
+    if (caseId)
+      this.db.prepare("INSERT INTO chat_cases VALUES (?, ?)").run(id, caseId);
+    return { id, author, text, sentAt, ...(caseId && { caseId }) };
+  }
+
   private persist() {
+    this.data.retryAt = this.nextSuggestionAt;
+    this.data.failures = this.suggestionFailures;
     this.db
       .prepare("INSERT OR REPLACE INTO checkpoint VALUES (1, ?)")
       .run(JSON.stringify(this.data));
   }
 
-  private archiveEpisode(episode: Episode) {
+  private archiveEpisode(
+    episode: Episode,
+    status: "ready" | "aired" = "aired",
+  ) {
     if (episode.origin !== "researched") return;
+    const { id, topics, headline, origin, writer, evidence, cues } = episode;
+    const entry: Episode = {
+      id,
+      topics,
+      headline,
+      origin,
+      writer,
+      evidence,
+      cues,
+      caseFileStatus: status,
+    };
     this.db
       .prepare(
-        "INSERT INTO case_archive (id, body) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+        `INSERT INTO case_archive (id, body) VALUES (?, ?)
+         ON CONFLICT(id) DO UPDATE SET body = excluded.body WHERE ? = 'aired'`,
       )
-      .run(episode.id, JSON.stringify(episode));
+      .run(id, JSON.stringify(entry), status);
+  }
+
+  private decodeArchiveEpisode(body: unknown): Episode | undefined {
+    try {
+      const data = JSON.parse(String(body));
+      const parsed = episodeSchema.safeParse(data);
+      if (parsed.success) {
+        return {
+          ...parsed.data,
+          caseFileStatus: data.caseFileStatus === "ready" ? "ready" : "aired",
+        };
+      }
+    } catch {}
   }
 
   private backfillArchive() {
     const { episode, history, queue } = this.data;
     const ordered = [...history].reverse();
     const known = new Set([...ordered, episode].map((entry) => entry.id));
+    const withdrawn = new Set(
+      queue
+        .filter(
+          (item) =>
+            item.state === "rejected" && item.episode?.origin === "researched",
+        )
+        .map((item) => item.episode!.id),
+    );
+    const archiveIfPublic = (entry: Episode) => {
+      if (!withdrawn.has(entry.id)) this.archiveEpisode(entry);
+    };
+    for (const id of withdrawn)
+      this.db.prepare("DELETE FROM case_archive WHERE id = ?").run(id);
+    // The upstream rotation library may contain episodes that aged out of history.
+    for (const row of this.db
+      .prepare("SELECT body FROM library ORDER BY last_aired, id")
+      .all()) {
+      const entry = this.decodeArchiveEpisode(row.body);
+      if (entry && !known.has(entry.id)) archiveIfPublic(entry);
+    }
     // Queue-only cases lack a saved broadcast order. Retain their queue order
     // ahead of the cases whose order is preserved in history.
     for (const item of queue) {
@@ -543,10 +901,15 @@ export class Station {
         item.episode &&
         !known.has(item.episode.id)
       )
-        this.archiveEpisode(item.episode);
+        archiveIfPublic(item.episode);
     }
-    for (const entry of ordered) this.archiveEpisode(entry);
-    this.archiveEpisode(episode);
+    for (const entry of ordered) archiveIfPublic(entry);
+    archiveIfPublic(episode);
+    // Cases already approved by the upstream Director may predate this archive.
+    for (const item of queue) {
+      if (item.state === "ready" && item.episode && !withdrawn.has(item.episode.id))
+        this.archiveEpisode(item.episode, "ready");
+    }
   }
 
   private publish() {
@@ -595,21 +958,20 @@ export class Station {
 
   case(id: string) {
     if (this.data.episode.id === id) return this.data.episode;
-    return this.publicCase(id) ?? this.data.queue.find((item) => item.episode?.id === id)?.episode;
+    const published = this.publicCase(id);
+    if (!published) return;
+    const { caseFileStatus, ...episode } = published;
+    return episode;
   }
 
   publicCase(id: string) {
     if (id === "ident") return;
-    const retained = [
-      this.data.episode,
-      ...this.data.history,
-      ...samples,
-    ].find((episode) => episode.id === id);
-    if (retained) return retained;
+    const sample = samples.find((episode) => episode.id === id);
+    if (sample) return sample;
     const row = this.db
       .prepare("SELECT body FROM case_archive WHERE id = ?")
       .get(id);
-    return row ? (JSON.parse(String(row.body)) as Episode) : undefined;
+    return row ? this.decodeArchiveEpisode(row.body) : undefined;
   }
 
   caseFiles(before?: unknown): { episodes: Episode[]; next: number | null } {
@@ -627,21 +989,30 @@ export class Station {
     const rows =
       cursor === undefined
         ? this.db
-            .prepare("SELECT position, body FROM case_archive ORDER BY position DESC LIMIT ?")
+            .prepare(
+              "SELECT position, body FROM case_archive ORDER BY position DESC LIMIT ?",
+            )
             .all(pageSize + 1)
         : this.db
-            .prepare("SELECT position, body FROM case_archive WHERE position < ? ORDER BY position DESC LIMIT ?")
+            .prepare(
+              "SELECT position, body FROM case_archive WHERE position < ? ORDER BY position DESC LIMIT ?",
+            )
             .all(cursor, pageSize + 1);
     const page = rows.slice(0, pageSize);
     return {
-      episodes: page.map((row) => JSON.parse(String(row.body)) as Episode),
+      episodes: page.flatMap(
+        (row) => this.decodeArchiveEpisode(row.body) ?? [],
+      ),
       next: rows.length > pageSize ? Number(page.at(-1)!.position) : null,
     };
   }
 
   private sorted(state: QueueState) {
     return this.data.queue
-      .filter((item) => item.state === state && (state !== "ready" || Boolean(item.episode)))
+      .filter(
+        (item) =>
+          item.state === state && (state !== "ready" || Boolean(item.episode)),
+      )
       .sort((a, b) => {
         const autoDiff =
           Number(Boolean(a.automatic)) - Number(Boolean(b.automatic));
@@ -667,7 +1038,14 @@ export class Station {
       history,
       lastError,
     } = this.data;
-    const ready = this.sorted("ready").map((item) => item.episode!);
+    const airtimes = new Map<string, number>();
+    let slot = startedAtMs + duration(episode);
+    const ready = this.sorted("ready").map((item) => {
+      if (state === "playing") airtimes.set(item.id, slot);
+      slot += duration(item.episode!);
+      return item.episode!;
+    });
+    const repeats = ready.length < 2 ? this.reruns(2 - ready.length) : [];
     const rotation = Array.from(
       { length: samples.length },
       (_, index) =>
@@ -675,9 +1053,11 @@ export class Station {
     );
     const next = [
       ...new Map(
-        [...ready, ...rotation.filter((item) => item.id !== episode.id)].map(
-          (case_) => [case_.id, case_],
-        ),
+        [
+          ...ready,
+          ...repeats,
+          ...rotation.filter((item) => item.id !== episode.id),
+        ].map((case_) => [case_.id, case_]),
       ).values(),
     ].slice(0, 2);
     const votes = new Set(
@@ -688,7 +1068,12 @@ export class Station {
     );
     const queue = this.data.queue
       .filter((item) => !item.automatic || active(item))
-      .map((item) => this.view(item, votes.has(item.id)));
+      .map((item) => ({
+        ...this.view(item, votes.has(item.id)),
+        automatic: !!item.automatic,
+        agent: item.work?.assignment.role,
+        airAt: airtimes.get(item.id),
+      }));
     return {
       sequence,
       startedAtMs,
@@ -781,20 +1166,6 @@ export class Station {
     const duplicate = this.data.queue.find(
       (item) => active(item) && pairKey(item.topics) === key,
     );
-    if (duplicate) {
-      if (duplicate.automatic) {
-        duplicate.automatic = false;
-        this.publish();
-      }
-      return this.view(
-        duplicate,
-        Boolean(
-          this.db
-            .prepare("SELECT 1 FROM votes WHERE item = ? AND session = ?")
-            .get(duplicate.id, session),
-        ),
-      );
-    }
     const cutoff = this.now() - 60_000;
     this.db
       .prepare("DELETE FROM submissions WHERE submitted_at <= ?")
@@ -807,6 +1178,31 @@ export class Station {
         429,
         "Too many submissions. Try again in a minute.",
       );
+    if (duplicate) {
+      let highlight: ChatMessage | undefined;
+      this.transaction(() => {
+        duplicate.automatic = false;
+        this.db
+          .prepare("INSERT INTO submissions VALUES (?, ?)")
+          .run(client, this.now());
+        highlight = this.storeChat(
+          session,
+          topics.join(" × "),
+          this.now(),
+          duplicate.id,
+        );
+      });
+      if (highlight)
+        for (const listener of this.chatListeners) listener(highlight);
+      return this.view(
+        duplicate,
+        Boolean(
+          this.db
+            .prepare("SELECT 1 FROM votes WHERE item = ? AND session = ?")
+            .get(duplicate.id, session),
+        ),
+      );
+    }
     if (this.data.queue.filter(active).length >= 25) {
       const evictable = this.data.queue.findIndex(
         (entry) =>
@@ -840,13 +1236,33 @@ export class Station {
         item.error = `Wikipedia lookup is offline. Try ${samples.map((episode) => episode.topics.join(" + ")).join(", ")}.`;
       }
     }
+    let highlight: ChatMessage | undefined;
     this.transaction(() => {
       this.db
         .prepare("INSERT INTO submissions VALUES (?, ?)")
         .run(client, this.now());
+      if (this.live) item.work = this.intake(item);
       this.data.queue.push(item);
+      highlight = this.storeChat(
+        session,
+        topics.join(" × "),
+        this.now(),
+        item.id,
+      );
+      if (!this.live) {
+        this.handoff(
+          item.id,
+          "Scout",
+          "Director",
+          item.episode
+            ? `Audience requested ${topics.join(" × ")}. The archived episode is ready.`
+            : `No archive match for ${topics.join(" × ")}. Live research is off.`,
+        );
+      }
       this.prune();
     });
+    if (highlight)
+      for (const listener of this.chatListeners) listener(highlight);
     this.schedule(this.discovering);
     return this.view(item, false);
   }
@@ -910,10 +1326,27 @@ export class Station {
   }
 
   producer(
-    action: "skip" | "hold" | "resume" | "reject" | "standby" | "cut",
+    action:
+      "opener" | "skip" | "hold" | "resume" | "reject" | "standby" | "cut",
     id?: string,
   ) {
     switch (action) {
+      case "opener": {
+        this.transaction(() => {
+          const playing = this.data.queue.find(
+            (item) => item.id === this.data.playingItem,
+          );
+          if (playing) playing.state = "ready";
+          this.data.playingItem = undefined;
+          this.data.episode = openingDebate();
+          this.archiveEpisode(this.data.episode);
+          this.data.startedAtMs = this.now();
+          this.data.heldMs = 0;
+          this.data.state = "playing";
+          this.reportRotation();
+        });
+        return;
+      }
       case "skip":
         this.advance();
         this.schedule(this.discovering);
@@ -938,22 +1371,58 @@ export class Station {
       case "reject": {
         const item = this.data.queue.find((entry) => entry.id === id);
         if (!item) throw new StationError(404, "Queue item not found.");
-        const playing = item.state === "playing";
-        item.state = "rejected";
-        item.error = "Rejected by the producer.";
-        this.rememberPair(item.topics);
-        if (playing) {
-          this.data.playingItem = undefined;
-          this.advance();
-          this.schedule(this.discovering);
-          return;
-        }
-        this.publish();
+        this.transaction(() => {
+          const playing =
+            item.state === "playing" ||
+            (item.episode?.origin === "researched" &&
+              item.episode.id === this.data.episode.id);
+          item.state = "rejected";
+          delete item.work;
+          this.db
+            .prepare("DELETE FROM library WHERE id = ?")
+            .run(item.episode?.id ?? item.id);
+          if (item.episode?.origin === "researched") {
+            const withdrawnId = item.episode.id;
+            this.db
+              .prepare("DELETE FROM case_archive WHERE id = ?")
+              .run(withdrawnId);
+            this.data.history = this.data.history.filter(
+              ({ id }) => id !== withdrawnId,
+            );
+          }
+          item.error = "Rejected by the producer.";
+          this.handoff(
+            item.id,
+            "Director",
+            "Scout",
+            `The producer pulled ${item.topics.join(" × ")} from the queue.`,
+          );
+          this.rememberPair(item.topics);
+          if (playing) this.advancePlayback();
+        });
+        this.writers.get(item.id)?.abort();
         this.schedule(this.discovering);
         return;
       }
     }
     this.publish();
+  }
+
+  private reruns(limit: number) {
+    if (!this.demo) return [];
+    return this.db
+      .prepare(
+        "SELECT body FROM library WHERE id <> ? ORDER BY last_aired LIMIT ?",
+      )
+      .all(this.data.episode.id, limit)
+      .flatMap((row) => {
+        try {
+          const parsed = episodeSchema.safeParse(JSON.parse(String(row.body)));
+          return parsed.success ? [parsed.data] : [];
+        } catch {
+          return [];
+        }
+      });
   }
 
   private advance() {
@@ -962,7 +1431,14 @@ export class Station {
 
   private advancePlayback() {
     const { episode, playingItem, history } = this.data;
-    if (episode.id !== "ident") {
+    const withdrawn = this.data.queue.some(
+      (item) =>
+        item.episode?.id === episode.id &&
+        item.state === "rejected" &&
+        item.episode.origin === "researched",
+    );
+    if (episode.id !== "ident" && !withdrawn) {
+      this.archiveEpisode(episode);
       this.rememberPair(episode.topics);
       this.data.history = [
         episode,
@@ -970,22 +1446,36 @@ export class Station {
       ].slice(0, 20);
     }
     const prior = this.data.queue.find((item) => item.id === playingItem);
-    if (prior) prior.state = "archived";
+    if (prior && prior.state !== "rejected") prior.state = "archived";
     const queued = this.sorted("ready")[0];
+    const repeat = !queued && this.reruns(1)[0];
+    if (
+      this.demo &&
+      episode.origin === "researched" &&
+      episode.id !== "debate" &&
+      !withdrawn
+    ) {
+      this.db
+        .prepare("INSERT OR REPLACE INTO library VALUES (?, ?, ?)")
+        .run(episode.id, JSON.stringify(episode), this.now());
+    }
     if (queued?.episode) {
       queued.state = "playing";
       this.data.episode = queued.episode;
-      this.archiveEpisode(queued.episode);
+    } else if (repeat) {
+      this.data.episode = repeat;
     } else {
       this.data.sampleIndex = (this.data.sampleIndex + 1) % samples.length;
       if (samples[this.data.sampleIndex]?.id === episode.id)
         this.data.sampleIndex = (this.data.sampleIndex + 1) % samples.length;
       this.data.episode = samples[this.data.sampleIndex]!;
     }
+    this.archiveEpisode(this.data.episode);
     this.data.playingItem = queued?.id;
     this.data.startedAtMs = this.now();
     this.data.state = "playing";
     this.data.heldMs = 0;
+    this.reportRotation();
   }
 
   tick(allowDiscovery = true) {
@@ -1010,32 +1500,43 @@ export class Station {
 
   private schedule(allowDiscovery: boolean) {
     if (this.closed || !this.live) return;
+    const canScout = () =>
+      allowDiscovery &&
+      this.nextSuggestionAt <= this.now() &&
+      this.data.queue.filter(active).length < 25 &&
+      this.data.queue.filter((entry) => entry.work || entry.state === "ready")
+        .length < this.bufferSize;
     while (this.activeTasks.size < this.concurrency) {
-      let item = this.sorted("proposed").find(
+      const pending = this.data.queue.filter(
+        (entry) => entry.work && !this.activeTasks.has(entry.id),
+      );
+      const ongoing = pending
+        .filter((entry) => entry.state !== "proposed")
+        .sort((a, b) => a.work!.assignment.at - b.work!.assignment.at);
+      const proposed = this.sorted("proposed").find(
         (entry) => !this.activeTasks.has(entry.id),
       );
-      if (!item && allowDiscovery) {
-        const readyCount = this.sorted("ready").length;
-        if (
-          readyCount + this.activeTasks.size < this.bufferSize &&
-          this.nextSuggestionAt <= this.now() &&
-          this.data.queue.filter(active).length < 25
-        ) {
-          item = this.suggest();
-        }
-      }
+      const item =
+        ongoing[0] ?? proposed ?? (canScout() ? this.suggest() : undefined);
       if (!item) break;
       this.launch(item);
     }
+    if (
+      canScout() &&
+      !this.data.queue.some((entry) => entry.state === "proposed")
+    )
+      this.suggest();
   }
 
   private launch(item: Item) {
-    const task = this.research(item).finally(() => {
-      this.activeTasks.delete(item.id);
-      if (!this.closed && !this.backgroundTask) {
-        this.schedule(this.discovering);
-      }
-    });
+    const task = Promise.resolve()
+      .then(() => this.runInbox(item))
+      .finally(() => {
+        this.activeTasks.delete(item.id);
+        if (!this.closed) {
+          this.schedule(!this.backgroundTask && this.discovering);
+        }
+      });
     this.activeTasks.set(item.id, task);
     this.backgroundTask?.(task);
   }
@@ -1061,6 +1562,9 @@ export class Station {
       if (!active(item)) continue;
       addPenalty(item.topics[0], 100);
       addPenalty(item.topics[1], 100);
+    }
+    for (const note of this.recall("Scout").slice(0, 6)) {
+      for (const topic of note.topics) addPenalty(topic, 4);
     }
     for (const [idx, ep] of recent.entries()) {
       const weight = idx === 0 ? 24 : idx < 5 ? 14 : 6;
@@ -1099,13 +1603,18 @@ export class Station {
       }
     }
 
-    const candidates = [...byKey.values()].sort((a, b) => {
-      const scoreA =
-        (topicPenalty.get(titleKey(a.title)) ?? 0) - (a.fromFeed ? 5 : 0);
-      const scoreB =
-        (topicPenalty.get(titleKey(b.title)) ?? 0) - (b.fromFeed ? 5 : 0);
-      return scoreA - scoreB || a.order - b.order;
-    });
+    const candidates = [...byKey.values()]
+      .map((candidate) => ({
+        ...candidate,
+        domain: scoutDomain(candidate.title),
+      }))
+      .sort((a, b) => {
+        const scoreA =
+          (topicPenalty.get(titleKey(a.title)) ?? 0) - (a.fromFeed ? 5 : 0);
+        const scoreB =
+          (topicPenalty.get(titleKey(b.title)) ?? 0) - (b.fromFeed ? 5 : 0);
+        return scoreA - scoreB || a.order - b.order;
+      });
 
     const pickPair = (strict: boolean): [string, string] | undefined => {
       let best: [string, string] | undefined;
@@ -1126,12 +1635,14 @@ export class Station {
             (i + j) * 0.25;
           if (left.fromFeed !== right.fromFeed) cost -= 6;
           else if (left.fromFeed && right.fromFeed) cost -= 3;
+          if (left.domain === right.domain) cost += 5;
+          if (left.domain === "general") cost += 3;
+          if (right.domain === "general") cost += 3;
           if (samplePairs.has(key)) cost += 40;
           if (attempted.has(key)) cost += 30;
           if (cost < bestCost) {
             bestCost = cost;
             best = [left.title, right.title];
-            if (cost <= 0) return best;
           }
         }
       }
@@ -1150,162 +1661,383 @@ export class Station {
       state: "proposed",
       automatic: true,
     };
+    item.work = this.intake(item);
     this.rememberPair(chosen);
     this.data.queue.push(item);
     this.prune();
+    this.persist();
     return item;
   }
 
-  private async research(item: Item) {
-    const stopped = () => this.closed || item.state === "rejected";
-    const state = (value: QueueState) => {
-      if (stopped()) return false;
-      item.state = value;
-      this.publish();
-      return true;
+  private async runInbox(item: Item) {
+    const work = item.work;
+    if (!work || this.closed) return;
+    const role = work.assignment.role;
+    const stopped = () => this.closed || item.work !== work;
+    const title = () => item.topics.join(" × ");
+    const remember = (decision: string) => {
+      const draft = work.cleared ?? work.draft;
+      const note: Memory = {
+        caseId: item.id,
+        at: this.now(),
+        decision: decision.slice(0, 450),
+        topics: item.topics,
+        format: draft?.editorial?.format,
+        bridge: work.template?.evidence[0]?.to,
+        premise:
+          role === "Writer" || role === "Verifier"
+            ? (work.cleared ?? work.prepared)?.cues.find(
+                (c) => c.shot === "cutaway",
+              )?.text
+            : draft?.editorial?.pitches[0],
+      };
+      this.remember(role, note);
     };
-    const failAuto = () => {
-      if (!item.automatic) return;
-      this.suggestionFailures++;
-      if (this.suggestionFailures >= 4) {
-        const delay = Math.min(
-          30_000,
-          1_000 * 2 ** Math.min(5, this.suggestionFailures - 4),
-        );
-        this.nextSuggestionAt = Math.max(
-          this.nextSuggestionAt,
-          this.now() + delay,
-        );
-      }
+    const send = (to: Role, message: string, state: QueueState = "writing") => {
+      if (stopped()) return;
+      this.transaction(() => {
+        remember(message);
+        this.handoff(item.id, role, to, message);
+        work.assignment = { role: to, from: role, message, at: this.now() };
+        item.state = state;
+      });
+    };
+    const drop = (
+      error: string,
+      state: "failed" | "rejected",
+      message = error,
+    ) => {
+      if (stopped()) return;
+      this.transaction(() => {
+        remember(message);
+        this.handoff(item.id, role, "Scout", message);
+        item.error = error;
+        item.state = state;
+        delete item.work;
+        if (state === "failed") this.data.lastError = error;
+        if (item.automatic && ++this.suggestionFailures >= 4) {
+          const delay = Math.min(
+            30000,
+            1000 * 2 ** Math.min(5, this.suggestionFailures - 4),
+          );
+          this.nextSuggestionAt = Math.max(
+            this.nextSuggestionAt,
+            this.now() + delay,
+          );
+          this.handoff(
+            item.id,
+            "Scout",
+            "Director",
+            `Pausing discovery for ${delay / 1000}s after ${this.suggestionFailures} unsuccessful cases.`,
+          );
+        }
+      });
     };
     try {
-      this.rememberPair(item.topics);
-      if (!state("researching")) return;
-      const result = await this.abortable(
-        this.wiki.research(item.topics, this.recentEpisodes(item.id)),
-      );
-      if (stopped()) return;
-      this.rememberPair(result.topics);
-      const resolvedKey = pairKey(result.topics);
-      const duplicate = this.data.queue.find(
-        (other) =>
-          other.id !== item.id &&
-          active(other) &&
-          pairKey(other.topics) === resolvedKey,
-      );
-      if (duplicate) {
-        if (!item.automatic && duplicate.automatic) {
-          duplicate.automatic = false;
-          duplicate.votes += item.votes;
+      switch (role) {
+        case "Scout": {
+          this.rememberPair(item.topics);
+          const source = !item.automatic
+            ? "Audience request"
+            : this.feed.recent.some((edit) => item.topics.includes(edit.title))
+              ? "Recent edits"
+              : "Topic library";
+          return send(
+            "Researcher",
+            `${source}: investigate ${title()} (${item.topics.map(scoutDomain).join(" / ")}).`,
+            "researching",
+          );
         }
-        item.error = "Duplicate of an active case in the queue.";
-        failAuto();
-        state("rejected");
-        return;
-      }
-      item.topics = result.topics;
-      if (!state("writing")) return;
-      const template = researchedEpisode(
-        item.id,
-        result.topics,
-        result.evidence,
-      );
-      const produced = this.produce(
-        structuredClone(template),
-        this.recentEpisodes(item.id),
-      );
-      if (produced === null) {
-        if (stopped()) return;
-        item.error = "Rejected by newsroom editorial review.";
-        failAuto();
-        state("rejected");
-        return;
-      }
-      const parsedEditorial = editorialSchema.safeParse(produced.editorial);
-      const validEditorial = parsedEditorial.success
-        ? parsedEditorial.data
-        : undefined;
-      const verifiedProduced = verifyEpisode(
-        produced,
-        template,
-        validEditorial,
-      );
-      const base: Episode =
-        verifiedProduced ??
-        (validEditorial ? { ...template, editorial: validEditorial } : template);
-      if (!verifiedProduced) {
-        this.data.lastError =
-          "Editorial output failed validation. Using the verified template.";
-      }
-      item.editorial = base.editorial;
-      if (!state("synthesizing")) return;
-      let prepared = base;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        prepared = await this.abortable(
-          Promise.race([
-            this.prepare(structuredClone(base)),
-            new Promise<never>((_, reject) => {
-              timeout = setTimeout(
-                () => reject(new Error("Provider preparation timed out")),
-                125_000,
+        case "Researcher": {
+          const archived =
+            this.demo &&
+            !item.automatic &&
+            samples.find((ep) => pairKey(ep.topics) === pairKey(item.topics));
+          const result =
+            archived ||
+            (await this.abortable(
+              this.wiki.research(item.topics, this.recentEpisodes(item.id), {
+                recentBridges: this.recall(role).flatMap((note) =>
+                  note.bridge ? [note.bridge] : [],
+                ),
+              }),
+            ));
+          if (stopped()) return;
+          this.rememberPair(result.topics);
+          const duplicate = this.data.queue.find(
+            (other) =>
+              other !== item &&
+              active(other) &&
+              pairKey(other.topics) === pairKey(result.topics),
+          );
+          if (duplicate) {
+            if (!item.automatic && duplicate.automatic) {
+              duplicate.automatic = false;
+              duplicate.votes += item.votes;
+            }
+            return drop(
+              "Duplicate of an active case in the queue.",
+              "rejected",
+              `${title()} resolves to an existing case. Dropping the duplicate.`,
+            );
+          }
+          item.topics = result.topics;
+          work.template = researchedEpisode(
+            item.id,
+            result.topics,
+            result.evidence,
+          );
+          const links = result.evidence
+            .map((edge) => `${edge.from} → ${edge.to}`)
+            .join(" · ");
+          return send(
+            "Showrunner",
+            `${links}. Pitch a story grounded in these links.`,
+          );
+        }
+        case "Showrunner": {
+          const template = work.template!;
+          const produced = this.produce(
+            structuredClone(template),
+            this.recentEpisodes(item.id),
+            work.original?.editorial?.format,
+            this.recall(role)
+              .slice(0, 3)
+              .flatMap((note) => (note.format ? [note.format] : [])),
+          );
+          if (!produced) {
+            work.draft = work.original;
+            return send(
+              "Editor",
+              "No viable new pitch. Review the available material.",
+            );
+          }
+          const editorial = editorialSchema.safeParse(produced.editorial);
+          const verified = verifyEpisode(
+            produced,
+            template,
+            editorial.success ? editorial.data : undefined,
+          );
+          if (!verified)
+            this.data.lastError =
+              "Editorial output failed validation. Using the verified template.";
+          work.draft = verified ?? work.original ?? template;
+          return send("Skeptic", editorialDecision(work.draft));
+        }
+        case "Skeptic": {
+          const issue = challenge(work.draft!, this.recall(role));
+          if (issue && !work.revision) {
+            work.original = work.draft;
+            work.revision = "quality";
+            return send("Showrunner", issue);
+          }
+          return send(
+            "Director",
+            issue
+              ? "Revision limit reached. Compare both drafts."
+              : "Pitch reviewed. Check the format against the lineup.",
+          );
+        }
+        case "Director": {
+          if (work.cleared) {
+            const cleared = work.cleared;
+            const decision = `Queued ${title()} for broadcast.`;
+            return this.transaction(() => {
+              remember(decision);
+              item.episode = cleared;
+              item.editorial = cleared.editorial;
+              item.state = "ready";
+              this.archiveEpisode(cleared, "ready");
+              delete item.work;
+              if (item.automatic) {
+                this.suggestionFailures = 0;
+                this.nextSuggestionAt = 0;
+              }
+            });
+          }
+          const format = work.draft?.editorial?.format;
+          const previous = this.recall(role).find(
+            (note) => note.caseId !== item.id,
+          );
+          if (!work.revision && format && previous?.format === format) {
+            work.original = work.draft;
+            work.revision = "variety";
+            return send(
+              "Showrunner",
+              `We just used ${format}. Pitch another format before recording.`,
+            );
+          }
+          return send(
+            "Editor",
+            "Select the strongest available version for the lineup.",
+          );
+        }
+        case "Editor": {
+          if (!work.draft)
+            return drop(
+              "Rejected by newsroom editorial review.",
+              "rejected",
+              `${title()} did not pass editorial review. Find another pair.`,
+            );
+          const draft = work.original
+            ? chooseDraft(
+                work.original,
+                work.draft,
+                work.revision,
+                this.recall(role),
+              )
+            : work.draft;
+          const decision = work.original
+            ? draft === work.original
+              ? "Kept original. "
+              : "Accepted revision. "
+            : "";
+          work.draft = draft;
+          delete work.original;
+          item.editorial = draft.editorial;
+          return send(
+            "Writer",
+            decision + editorialDecision(draft),
+            "synthesizing",
+          );
+        }
+        case "Writer": {
+          const base = work.draft!;
+          let timeout: ReturnType<typeof setTimeout> | undefined;
+          let warning = "";
+          let prepared = base;
+          if (this.demo && item.automatic) {
+            warning =
+              "House script. Reserving the writers’ room for audience requests. ";
+          }
+          if (work.writerStarted) {
+            warning =
+              "Interrupted preparation. Using the approved draft without repeating provider calls. ";
+          } else {
+            const writer = new AbortController();
+            this.writers.set(item.id, writer);
+            work.writerStarted = true;
+            this.persist();
+            try {
+              prepared = await this.abortable(
+                Promise.race([
+                  this.prepare(
+                    structuredClone(base),
+                    (from, to, message, creative) => {
+                      if (!stopped() && work.assignment.role === role)
+                        this.handoff(
+                          item.id,
+                          from,
+                          to,
+                          creative ? "AI writers’ room · " + message : message,
+                        );
+                    },
+                    this.recall(role).flatMap((note) =>
+                      note.premise ? [note.premise] : [],
+                    ),
+                    AbortSignal.any([writer.signal, this.closing.signal]),
+                    this.demo && !!item.automatic,
+                  ),
+                  new Promise<never>((_, reject) => {
+                    timeout = setTimeout(
+                      () => reject(new Error("Provider preparation timed out")),
+                      // Allow the demo writer, Realtime and local fallback to finish in sequence.
+                      this.demo && !item.automatic ? 215_000 : 125_000,
+                    );
+                  }),
+                ]),
               );
-            }),
-          ]),
-        );
-      } catch {
-        if (stopped()) return;
-        this.data.lastError =
-          "Provider preparation failed. Using the verified template.";
-        prepared = base;
-      } finally {
-        clearTimeout(timeout);
+            } catch {
+              if (stopped()) return;
+              warning =
+                "Provider preparation failed. Using the verified template. ";
+              this.data.lastError = warning.trim();
+            } finally {
+              writer.abort();
+              this.writers.delete(item.id);
+              clearTimeout(timeout);
+            }
+          }
+          if (stopped()) return;
+          const parsed = episodeSchema.safeParse(prepared);
+          work.prepared = parsed.success ? parsed.data : undefined;
+          return send(
+            "Verifier",
+            warning + scriptReview(work.prepared ?? base),
+            "validating",
+          );
+        }
+        case "Verifier": {
+          const base = work.draft!;
+          let verified = verifyEpisode(
+            work.prepared,
+            work.template!,
+            base.editorial,
+          );
+          if (verified && base.editorial && verified.writer === "openai") {
+            const spokenById = new Map(
+              verified.cues.map((cue) => [cue.id, cue]),
+            );
+            let offset = 0;
+            const restoredCues = base.cues.map((cue) => {
+              const spoken = spokenById.get(cue.id);
+              const keepVoice =
+                spoken && spoken.text === cue.text && spoken.durationMs > 0;
+              const durationMs = keepVoice ? spoken.durationMs : cue.durationMs;
+              const nextCue = {
+                ...cue,
+                ...(keepVoice && spoken.audioUrl
+                  ? { audioUrl: spoken.audioUrl }
+                  : {}),
+                startMs: offset,
+                durationMs,
+              };
+              offset += durationMs;
+              return nextCue;
+            });
+            verified = {
+              ...base,
+              cues: restoredCues,
+              editorial: verified.editorial ?? base.editorial,
+            };
+          }
+          const line = verified?.cues.find(
+            (cue) => cue.shot === "cutaway",
+          )?.text;
+          if (
+            line &&
+            line !== base.cues.find((cue) => cue.shot === "cutaway")?.text &&
+            this.recall(role).some(
+              (note) =>
+                note.premise === line &&
+                pairKey(note.topics) !== pairKey(item.topics),
+            )
+          ) {
+            this.handoff(
+              item.id,
+              role,
+              "Writer",
+              "Provider repeated a recent case’s dialogue. Restoring the approved draft.",
+            );
+            verified = base;
+          }
+          if (!verified) {
+            this.data.lastError =
+              "Provider output failed validation. Using the verified template.";
+            this.handoff(item.id, role, "Writer", this.data.lastError);
+          }
+          const cleared = (work.cleared = verified ?? base);
+          return send(
+            "Director",
+            `Cleared ${title()} for air. ${cleared.cues.length} cues, ${Math.round(duration(cleared) / 1000)}s.`,
+            "validating",
+          );
+        }
       }
-      if (!state("validating")) return;
-      let verified = verifyEpisode(prepared, template, base.editorial);
-      if (verified && base.editorial && verified.writer === "openai") {
-        const spokenById = new Map(verified.cues.map((cue) => [cue.id, cue]));
-        let offset = 0;
-        const restoredCues = base.cues.map((cue) => {
-          const spoken = spokenById.get(cue.id);
-          const keepVoice =
-            spoken && spoken.text === cue.text && spoken.durationMs > 0;
-          const durationMs = keepVoice ? spoken.durationMs : cue.durationMs;
-          const nextCue = {
-            ...cue,
-            ...(keepVoice && spoken.audioUrl
-              ? { audioUrl: spoken.audioUrl }
-              : {}),
-            startMs: offset,
-            durationMs,
-          };
-          offset += durationMs;
-          return nextCue;
-        });
-        verified = {
-          ...base,
-          cues: restoredCues,
-          editorial: verified.editorial ?? base.editorial,
-        };
-      }
-      if (!verified) {
-        this.data.lastError =
-          "Provider output failed validation. Using the verified template.";
-      }
-      item.episode = verified ?? base;
-      item.editorial = item.episode.editorial;
-      if (item.automatic) {
-        this.suggestionFailures = 0;
-        this.nextSuggestionAt = 0;
-      }
-      state("ready");
     } catch (error) {
-      if (stopped()) return;
-      item.error =
+      const message =
         error instanceof Error ? error.message : "Case preparation failed.";
-      this.data.lastError = item.error;
-      failAuto();
-      state("failed");
+      drop(message, "failed", `Dropped ${title()}. ${message}`);
     }
   }
 }

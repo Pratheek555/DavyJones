@@ -33,6 +33,7 @@ export type Episode = {
   origin: "sample" | "researched";
   writer: "authored" | "template" | "openai";
   editorial?: Editorial;
+  caseFileStatus?: "ready" | "aired";
 };
 export type StationSnapshot = {
   sequence: number;
@@ -51,4 +52,14 @@ export type ChatMessage = {
   author: string;
   text: string;
   sentAt: number;
+  caseId?: string;
+};
+
+export type AgentMessage = {
+  id: number;
+  at: number;
+  from: string;
+  to: string;
+  message: string;
+  caseId?: string;
 };

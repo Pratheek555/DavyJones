@@ -48,6 +48,7 @@ import {
   normalizeEditorial,
   safeLabel,
 } from "./editorial";
+import { Admin } from "./Admin";
 import { Producer } from "./Producer";
 import { CaseFiles } from "./CaseFiles";
 import { buildCaseReports, caseFileHref } from "../shared/case-reports";
@@ -66,7 +67,8 @@ const studio = route === "/studio";
 const producer = route === "/producer";
 const showStudioInvite =
   studio && new URLSearchParams(location.search).get("invite") === "1";
-const label = (e: ViewEpisode | undefined) => safeLabel(e);
+const label = (e: ViewEpisode | undefined) =>
+  e?.id === "debate" ? e.headline : safeLabel(e);
 const Anchor = memo(function Anchor({ talk }: { talk: boolean }) {
   const [svg, set] = useState("");
   useEffect(() => {
@@ -317,6 +319,13 @@ function App() {
   const [directCase, setDirectCase] = useState<ViewEpisode>();
   const [directPending, setDirectPending] = useState(false);
   const archiveRequest = useRef<AbortController>(null);
+  const latestPublication = [
+    s?.episode.id,
+    ...(s?.queue ?? [])
+      .filter(({ state }) => ["ready", "playing", "rejected"].includes(state))
+      .map(({ id, state }) => id + ":" + state)
+      .sort(),
+  ].join("|");
   const loadArchive = async (before?: number) => {
     archiveRequest.current?.abort();
     const controller = new AbortController();
@@ -352,23 +361,24 @@ function App() {
     if (!onFiles) return;
     void loadArchive();
     return () => archiveRequest.current?.abort();
-  }, [onFiles]);
+  }, [latestPublication, onFiles]);
+  const indexedReports = useMemo(
+    () => buildCaseReports([...archived, ...samples]),
+    [archived],
+  );
+  const directMatch =
+    directCase && caseFileHref(directCase.id) === hash ? directCase : undefined;
   const reports = useMemo(
     () =>
-      buildCaseReports([
-        ...(s?.episode ? [s.episode] : []),
-        ...(local ? [local.e] : []),
-        ...(s?.history ?? []),
-        ...archived,
-        ...(directCase ? [directCase] : []),
-        ...samples,
-      ]),
-    [s?.episode, s?.history, local, archived, directCase],
+      directMatch
+        ? buildCaseReports([...archived, directMatch, ...samples])
+        : indexedReports,
+    [archived, directMatch, indexedReports],
   );
   const unknownFile =
     onFiles &&
     hash.startsWith("#case-files/") &&
-    !reports.some(({ id }) => caseFileHref(id) === hash);
+    !indexedReports.some(({ id }) => caseFileHref(id) === hash);
   useEffect(() => {
     if (!unknownFile) {
       setDirectPending(false);
@@ -383,6 +393,8 @@ function App() {
         if (response.ok) {
           const { episode } = await response.json();
           if (!controller.signal.aborted) setDirectCase(episode);
+        } else if (!controller.signal.aborted && response.status === 404) {
+          setDirectCase(undefined);
         }
       })
       .catch(() => {})
@@ -390,7 +402,7 @@ function App() {
         if (!controller.signal.aborted) setDirectPending(false);
       });
     return () => controller.abort();
-  }, [hash, unknownFile]);
+  }, [hash, unknownFile, latestPublication]);
   const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1100);
   const [light, setLight] = useState(
     () => localStorage.getItem("channel-theme") === "light",
@@ -820,6 +832,7 @@ function App() {
               <div className="hero" id="live">
                 {player}
                 <Chat
+                  station={s}
                   messages={chat}
                   offline={!chatConnected}
                   viewers={s.viewerCount}
@@ -886,5 +899,11 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  route === "/join" ? <AudiencePage /> : <App />,
+  route === "/admin" ? (
+    <Admin />
+  ) : route === "/join" ? (
+    <AudiencePage />
+  ) : (
+    <App />
+  ),
 );

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { makeEpisode } from "../shared/episodes";
 
 async function openFiles(page: Page) {
   await page.goto("/");
@@ -105,4 +106,51 @@ test("mobile case files fit and a fictional case can be replayed", async ({
     page.getByRole("button", { name: "Return to live" }),
   ).toBeVisible();
   await noOverflow(page);
+});
+
+test("approved broadcast case files show evidence and unlock replay after airing", async ({
+  page,
+}) => {
+  const evidenceUrl = "https://en.wikipedia.org/w/index.php?oldid=100";
+  const episode = makeEpisode(
+    "researched-violin",
+    ["Violin", "Lighthouse"],
+    [
+      {
+        id: "verified-link",
+        from: "Violin",
+        to: "Lighthouse",
+        scope: "body",
+        revisionId: 100,
+        sourceUrl: evidenceUrl,
+      },
+    ],
+  );
+  let caseFileStatus: "ready" | "aired" = "ready";
+  await page.route("**/api/case-files", (route) =>
+    route.fulfill({
+      json: { episodes: [{ ...episode, caseFileStatus }], next: null },
+    }),
+  );
+  await page.route(`**/api/case-files/${episode.id}`, (route) =>
+    route.fulfill({ json: { episode: { ...episode, caseFileStatus } } }),
+  );
+
+  await openFiles(page);
+  await page.getByRole("link", { name: /Violin × Lighthouse/ }).click();
+  await expect(
+    page.getByText("Upcoming broadcast · Fictional satire"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Replay", exact: true }),
+  ).toHaveCount(0);
+  const citation = page.getByRole("link", { name: /^Source 1,/ }).first();
+  await expect(citation).toHaveAttribute("href", evidenceUrl);
+
+  caseFileStatus = "aired";
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Replay", exact: true }),
+  ).toBeVisible();
+  await expect(citation).toHaveAttribute("href", evidenceUrl);
 });

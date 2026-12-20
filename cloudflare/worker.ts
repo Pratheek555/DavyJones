@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { adminAllowed, adminChallenge } from "../server/admin.js";
 import { Station, StationError } from "../server/station.js";
 import {
   chatSchema,
@@ -14,6 +15,7 @@ interface Env {
   ASSETS: Fetcher;
   STATION: DurableObjectNamespace;
   PRODUCER_SECRET?: string;
+  ADMIN_SECRET?: string;
   WIKI_LIVE?: string;
   WIKIMEDIA_USER_AGENT?: string;
 }
@@ -177,6 +179,8 @@ export class BroadcastStation {
 
       if (request.method === "GET") {
         switch (path) {
+          case "/api/admin/agents":
+            return json(this.station.agentDesk());
           case "/api/station":
             return reply({
               ...this.station.snapshot(session),
@@ -333,6 +337,14 @@ export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, "");
+    if (
+      (path === "/admin" || path === "/api/admin/agents") &&
+      !adminAllowed(request.headers.get("Authorization"), env.ADMIN_SECRET)
+    )
+      return new Response("Admin authorization required.", {
+        status: 401,
+        headers: adminChallenge,
+      });
     if (path.startsWith("/api/"))
       return env.STATION.getByName("broadcast").fetch(request);
     if (path === "/producer") {
@@ -361,7 +373,7 @@ export default {
           },
         })
         .transform(asset);
-      if (path === "/producer")
+      if (path === "/producer" || path === "/admin")
         response.headers.set("Cache-Control", "no-store");
       return response;
     }

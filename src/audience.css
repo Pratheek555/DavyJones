@@ -260,3 +260,103 @@
     padding: 6px;
   }
 }
+
+.layout aside .audience-chat {
+  padding: 16px;
+  border-top: 0;
+}
+.layout aside .chat-log {
+  height: clamp(215px, 24vw, 420px);
+  background: #fffdf7;
+  border: 0;
+  border-block: 1px solid var(--line);
+  border-radius: 0;
+}
+.chat-log .chat-line div,
+.chat-log .chat-line p {
+  display: inline;
+  font-size: 14px;
+}
+.chat-line b {
+  color: #346472;
+  margin-right: 8px;
+}
+.chat-line:nth-child(3n) b {
+  color: #954732;
+}
+.chat-line:nth-child(3n + 2) b {
+  color: #625299;
+}
+.chat-line time {
+  display: none;
+}
+.chat-log li.chat-line {
+  border: 0;
+  padding: 6px 4px;
+}
+.chat-log .chat-highlight {
+  margin: 9px 2px;
+  background: #ffdda0;
+  border-radius: 7px;
+  color: #362206;
+  padding: 10px 14px;
+  border: 0;
+}
+.chat-highlight small {
+  color: #693600;
+  font: 700 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.chat-log .chat-highlight p {
+  font-weight: 700;
+  font-size: 18px;
+  margin: 7px 0;
+  line-height: 1.25;
+}
+.chat-highlight strong,
+.chat-pinned span {
+  display: block;
+  font: 500 12px/1.45 var(--mono);
+}
+.chat-highlight time {
+  color: #633e0c;
+}
+.chat-pinned {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: #192c33;
+  color: white;
+  overflow-wrap: anywhere;
+}
+.chat-pinned span {
+  color: #ffda88;
+  margin-top: 4px;
+}
+.layout aside > form {
+  padding: 15px 16px;
+  border-top: 1px solid var(--line);
+}
+.layout aside > form p {
+  margin: 5px 0 12px;
+  font-size: 14px;
+}
+@media (max-width: 950px) {
+  .layout aside .chat-log {
+    height: 230px;
+  }
+}
+
+.chat-suggest {background:#ffdda0;color:#422503;padding:5px 9px;border-radius:15px;font-size:13px}
+#suggest-case input {scroll-margin-block:150px}
+
+.chat .message.chat-highlight {
+  background: #ffdda0;
+  color: #362206;
+  margin: 8px 0;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.chat .chat-highlight :is(b, time, small) { color: #633e0c; }
+.chat .chat-highlight > div { margin: 4px 0; font-weight: 700; }

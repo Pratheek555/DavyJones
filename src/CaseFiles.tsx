@@ -30,6 +30,16 @@ function matchesReport(report: CaseReport, search: string) {
   );
 }
 
+function fileLabel(file: CaseReport) {
+  if (!file.episode) return file.category;
+  return [
+    file.episode.caseFileStatus === "ready"
+      ? "Upcoming broadcast"
+      : file.category,
+    "Fictional satire",
+  ].join(" · ");
+}
+
 export function CaseFiles({
   reports,
   play,
@@ -77,7 +87,7 @@ export function CaseFiles({
               <ArrowLeft size={16} />
               Case Files
             </a>
-            {report?.episode && (
+            {report?.episode && report.episode.caseFileStatus !== "ready" && (
               <button className="primary" onClick={() => play(report.episode!)}>
                 <Play size={14} fill="currentColor" />
                 Replay
@@ -146,10 +156,7 @@ export function CaseFiles({
                 href={caseFileHref(file.id)}
                 className="file-card"
               >
-                <span className="file-category">
-                  {file.category}
-                  {file.episode && " · Fictional satire"}
-                </span>
+                <span className="file-category">{fileLabel(file)}</span>
                 <h2>{file.title}</h2>
                 <p>{file.summary}</p>
                 <span className="file-meta">
@@ -195,10 +202,7 @@ function Reader({
   return (
     <div className="file-reader">
       <article>
-        <div className="file-category">
-          {report.category}
-          {report.episode && " · Fictional satire"}
-        </div>
+        <div className="file-category">{fileLabel(report)}</div>
         <h1 id="file-title">{report.title}</h1>
         <p className="file-summary">{report.summary}</p>
         <div className="file-question">

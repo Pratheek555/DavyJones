@@ -203,7 +203,7 @@ export class Wiki {
   async research(
     topics: [string, string],
     history: Episode[] = [],
-    options: { timeoutMs?: number; requests?: number } = {},
+    options: { timeoutMs?: number; requests?: number; recentBridges?: string[] } = {},
   ): Promise<{ topics: [string, string]; evidence: Evidence[] }> {
     const deadline =
       Date.now() +
@@ -377,6 +377,7 @@ export class Wiki {
         ...episode.topics,
         ...episode.evidence.map((edge) => edge.to),
       ]);
+    recent.push(...(options.recentBridges ?? []));
     const score = (title: string) =>
       recent.filter((value) => titleKey(value) === titleKey(title)).length *
         10 +
