@@ -5,6 +5,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
+import { buildCaseReports } from "../shared/case-reports.js";
 import { samples } from "../shared/episodes.js";
 import { mountStation } from "./http.js";
 import { installProviders, prepare as providerPrepare } from "./providers.js";
@@ -301,6 +302,83 @@ function createWikiMock(options?: {
     });
   };
 }
+
+test("research reaches public Case Files after Director approval and keeps its citations on air", async () => {
+  let releaseWriter!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    releaseWriter = resolve;
+  });
+  const station = new Station({
+    path: ":memory:",
+    live: true,
+    now: () => 1000,
+    fetch: createWikiMock({ bridgeFor: () => "Observatory" }),
+    prepare: async (episode) => {
+      await writing;
+      return episode;
+    },
+  });
+  const app = express();
+  mountStation(app, station);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const base = `http://127.0.0.1:${address.port}/api/case-files`;
+    const item = station.submit(["Violin", "Lighthouse"], "a", "viewer");
+    const detail = `${base}/${encodeURIComponent(item.id)}`;
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot().queue.find((entry) => entry.id === item.id)?.state ===
+        "synthesizing",
+      10_000,
+    );
+    assert.equal((await fetch(detail)).status, 404);
+    assert.deepEqual((await (await fetch(base)).json()).episodes, []);
+
+    releaseWriter();
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot().queue.find((entry) => entry.id === item.id)
+          ?.state === "ready",
+      10_000,
+    );
+    const response = await fetch(detail);
+    assert.equal(response.status, 200);
+    const { episode } = await response.json();
+    assert.equal(episode.caseFileStatus, "ready");
+    assert.equal(episode.origin, "researched");
+    assert.equal(episode.evidence.length, 2);
+    const report = buildCaseReports([episode]).find(({ id }) => id === item.id);
+    assert.ok(report);
+    assert.match(report.summary, /Observatory/);
+    assert.deepEqual(
+      report.sources.map(({ url }) => url),
+      episode.evidence.map(
+        ({ revisionId }: { revisionId: number }) =>
+          `https://en.wikipedia.org/w/index.php?oldid=${revisionId}`,
+      ),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(episode),
+      /"inbox"|"memory"|"assignment"/,
+    );
+    const { episodes: ready } = await (await fetch(base)).json();
+    assert.deepEqual(ready, [episode]);
+
+    station.producer("skip");
+    assert.equal(station.snapshot().episode.id, item.id);
+    const { episodes: aired } = await (await fetch(base)).json();
+    assert.deepEqual(aired, [{ ...episode, caseFileStatus: "aired" }]);
+  } finally {
+    releaseWriter();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await station.close();
+  }
+});
 
 async function waitForStation(
   station: Station,

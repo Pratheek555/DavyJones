@@ -127,6 +127,14 @@ export function mountStation(
   api.get("/history", (_req, res) =>
     res.json({ history: station.snapshot().history }),
   );
+  api.get("/case-files", (req, res) =>
+    res.json(station.caseFiles(req.query.before)),
+  );
+  api.get("/case-files/:id", (req, res) => {
+    const episode = station.publicCase(req.params.id);
+    if (!episode) throw new StationError(404, "Case not found.");
+    res.json({ episode });
+  });
   api.get("/cases/:id/sources", (req, res) => {
     const episode = station.case(req.params.id);
     if (!episode) throw new StationError(404, "Case not found.");

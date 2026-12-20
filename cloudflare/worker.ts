@@ -192,6 +192,12 @@ export class BroadcastStation {
             return json(providerHealth);
           case "/api/history":
             return json({ history: this.station.snapshot().history });
+          case "/api/case-files": {
+            const before = url.searchParams.getAll("before");
+            return json(
+              this.station.caseFiles(before.length > 1 ? before : before[0]),
+            );
+          }
           case "/api/live": {
             if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
               throw new StationError(426, "WebSocket upgrade required.");
@@ -225,6 +231,12 @@ export class BroadcastStation {
               );
             return new Response(null, { status: 101, webSocket: pair[0] });
           }
+        }
+        const filePath = path.match(/^\/api\/case-files\/([\w-]+)$/);
+        if (filePath) {
+          const episode = this.station.publicCase(filePath[1]!);
+          if (!episode) throw new StationError(404, "Case not found.");
+          return json({ episode });
         }
         const sourcePath = path.match(/^\/api\/cases\/([^/]+)\/sources$/);
         if (sourcePath) {

@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { duration, post, type Snapshot } from "./playback";
+import { caseFileHref } from "../shared/case-reports";
 
 export function Chat({
   station,
@@ -205,21 +206,25 @@ export function Archive({
               .find((c) => c.id === "theory" || c.kind === "fiction")
               ?.text.replace(/^Our theory\?\s*/i, "") || episode.headline;
           return (
-            <button
-              key={episode.id}
-              disabled={disabled}
-              onClick={() => play(episode)}
-            >
-              <span className="replay-meta">
-                <span>Case {episode.id.slice(0, 6)}</span>
-                <span className="runtime">
-                  <Play size={12} fill="currentColor" />
-                  {new Date(duration(episode)).toISOString().slice(14, 19)}
+            <article className="replay-card" key={episode.id}>
+              <button disabled={disabled} onClick={() => play(episode)}>
+                <span className="replay-meta">
+                  <span>Case {episode.id.slice(0, 6)}</span>
+                  <span className="runtime">
+                    <Play size={12} fill="currentColor" />
+                    {new Date(duration(episode)).toISOString().slice(14, 19)}
+                  </span>
                 </span>
-              </span>
-              <strong>{episode.topics.join(" × ")}</strong>
-              <span className="theory">{theory}</span>
-            </button>
+                <strong>{episode.topics.join(" × ")}</strong>
+                <span className="theory">{theory}</span>
+              </button>
+              <a
+                href={caseFileHref(episode.id)}
+                aria-label={`Read case file for ${episode.topics.join(" × ")}`}
+              >
+                Read case file
+              </a>
+            </article>
           );
         })}
       </div>

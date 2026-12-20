@@ -90,9 +90,9 @@ button,
 .actions,
 .brand,
 .brand a,
-header,
-nav,
-nav a,
+header:where(:not(.admin header)),
+.channel-header nav,
+.channel-header nav a,
 .info,
 .case-actions,
 .byline,
@@ -166,7 +166,7 @@ header svg,
   min-height: 100dvh;
   color: var(--body);
 }
-header {
+header:where(:not(.admin header)) {
   height: var(--bar);
   padding: 0 16px 0 8px;
   gap: 24px;
@@ -189,24 +189,25 @@ header {
 .brand a span {
   color: var(--link);
 }
-header a:hover {
+header:where(:not(.admin header)) a:hover {
   text-decoration: none;
 }
-nav {
+.channel-header nav {
   height: 100%;
   gap: 20px;
+  white-space: nowrap;
 }
-nav a {
+.channel-header nav a {
   position: relative;
   height: 100%;
   font-weight: 600;
   color: var(--body);
 }
-nav a:hover,
-nav .live-tab {
+.channel-header nav a:hover,
+.channel-header nav [aria-current="page"] {
   color: var(--link);
 }
-nav .live-tab:after {
+.channel-header nav [aria-current="page"]:after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -393,6 +394,12 @@ nav .live-tab:after {
   background: var(--active);
   color: var(--link);
 }
+.read-file {
+  border-radius: 9000px;
+  padding: 6px 12px;
+  font-weight: 600;
+  background: var(--active);
+}
 .recent {
   padding: 16px var(--gutter) 32px;
   overflow-wrap: anywhere;
@@ -430,9 +437,36 @@ nav .live-tab:after {
   border-radius: 6px;
   padding: 16px;
   min-width: 0;
-  background: var(--surface);
+  background: none;
+  width: 100%;
   overflow-wrap: anywhere;
   font-weight: 400;
+}
+.replay-card {
+  min-width: 0;
+  background: var(--surface);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+}
+.replay-card > a {
+  margin-top: auto;
+  padding: 0 16px 12px;
+  font-size: 12px;
+  align-self: flex-start;
+}
+.archive.list .replay-card {
+  flex-direction: row;
+  align-items: center;
+  background: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.archive.list .replay-card > a {
+  flex-shrink: 0;
+  align-self: center;
+  margin-top: 0;
+  padding: 8px;
 }
 .replay-meta,
 .runtime {
@@ -466,13 +500,12 @@ nav .live-tab:after {
   grid-template-columns: 1fr;
   gap: 0;
 }
-.list button {
+.archive.list button {
   display: grid;
   align-items: center;
   grid-template-columns: 90px minmax(140px, 24%) 1fr;
   gap: 16px;
   border-radius: 0;
-  border-bottom: 1px solid var(--line);
   padding: 14px 8px;
   background: none;
 }
@@ -497,7 +530,7 @@ nav .live-tab:after {
     flex: 1;
     margin-left: auto;
   }
-  header {
+  header:where(:not(.admin header)) {
     gap: 16px;
   }
   .brand a {
@@ -505,7 +538,7 @@ nav .live-tab:after {
   }
 }
 @media (max-width: 850px) {
-  nav {
+  .channel-header nav a:not(.files-tab) {
     display: none;
   }
   .archive {
@@ -539,7 +572,7 @@ nav .live-tab:after {
   :root {
     --bar: 96px;
   }
-  header {
+  header:where(:not(.admin header)) {
     flex-wrap: wrap;
     align-content: center;
     gap: 6px;
@@ -560,9 +593,18 @@ nav .live-tab:after {
     font-size: 13px;
     gap: 4px;
   }
+  .channel-header nav {
+    display: contents;
+  }
+  .channel-header nav .files-tab {
+    order: 4;
+    height: 36px;
+    font-size: 12px;
+    gap: 4px;
+  }
   .search {
     order: 3;
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 106px);
     max-width: none;
   }
   input {
@@ -600,7 +642,7 @@ nav .live-tab:after {
   .archive {
     grid-template-columns: 1fr;
   }
-  .list button {
+  .archive.list button {
     grid-template-columns: 70px minmax(0, 1fr);
     gap: 5px 10px;
     padding: 12px 0;

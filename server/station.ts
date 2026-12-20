@@ -467,6 +467,9 @@ export class Station {
         id INTEGER PRIMARY KEY, session TEXT NOT NULL, author TEXT NOT NULL,
         text TEXT NOT NULL, sent_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS case_archive (
+        position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL
+      );
     `);
     const freshCheckpoint = (): Checkpoint => ({
       sequence: 0,
@@ -514,6 +517,7 @@ export class Station {
     this.suggestionFailures = Number.isSafeInteger(this.data.failures)
       ? this.data.failures!
       : 0;
+    this.writeTransaction(() => this.backfillArchive());
     if (
       this.data.state === "playing" &&
       this.now() - this.data.startedAtMs >= duration(this.data.episode)
@@ -828,6 +832,86 @@ export class Station {
       .run(JSON.stringify(this.data));
   }
 
+  private archiveEpisode(
+    episode: Episode,
+    status: "ready" | "aired" = "aired",
+  ) {
+    if (episode.origin !== "researched") return;
+    const { id, topics, headline, origin, writer, evidence, cues } = episode;
+    const entry: Episode = {
+      id,
+      topics,
+      headline,
+      origin,
+      writer,
+      evidence,
+      cues,
+      caseFileStatus: status,
+    };
+    this.db
+      .prepare(
+        `INSERT INTO case_archive (id, body) VALUES (?, ?)
+         ON CONFLICT(id) DO UPDATE SET body = excluded.body WHERE ? = 'aired'`,
+      )
+      .run(id, JSON.stringify(entry), status);
+  }
+
+  private decodeArchiveEpisode(body: unknown): Episode | undefined {
+    try {
+      const data = JSON.parse(String(body));
+      const parsed = episodeSchema.safeParse(data);
+      if (parsed.success) {
+        return {
+          ...parsed.data,
+          caseFileStatus: data.caseFileStatus === "ready" ? "ready" : "aired",
+        };
+      }
+    } catch {}
+  }
+
+  private backfillArchive() {
+    const { episode, history, queue } = this.data;
+    const ordered = [...history].reverse();
+    const known = new Set([...ordered, episode].map((entry) => entry.id));
+    const withdrawn = new Set(
+      queue
+        .filter(
+          (item) =>
+            item.state === "rejected" && item.episode?.origin === "researched",
+        )
+        .map((item) => item.episode!.id),
+    );
+    const archiveIfPublic = (entry: Episode) => {
+      if (!withdrawn.has(entry.id)) this.archiveEpisode(entry);
+    };
+    for (const id of withdrawn)
+      this.db.prepare("DELETE FROM case_archive WHERE id = ?").run(id);
+    // The upstream rotation library may contain episodes that aged out of history.
+    for (const row of this.db
+      .prepare("SELECT body FROM library ORDER BY last_aired, id")
+      .all()) {
+      const entry = this.decodeArchiveEpisode(row.body);
+      if (entry && !known.has(entry.id)) archiveIfPublic(entry);
+    }
+    // Queue-only cases lack a saved broadcast order. Retain their queue order
+    // ahead of the cases whose order is preserved in history.
+    for (const item of queue) {
+      if (
+        item.state === "archived" &&
+        item.episode &&
+        !known.has(item.episode.id)
+      )
+        archiveIfPublic(item.episode);
+    }
+    for (const entry of ordered) archiveIfPublic(entry);
+    archiveIfPublic(episode);
+    // Cases already approved by the upstream Director may predate this archive.
+    for (const item of queue) {
+      if (item.state === "ready" && item.episode && !withdrawn.has(item.episode.id))
+        this.archiveEpisode(item.episode, "ready");
+    }
+  }
+
   private publish() {
     this.data.sequence++;
     this.persist();
@@ -873,14 +957,54 @@ export class Station {
   }
 
   case(id: string) {
-    return [
-      this.data.episode,
-      ...this.data.history,
-      ...this.data.queue.flatMap((item) =>
-        item.episode ? [item.episode] : [],
+    if (this.data.episode.id === id) return this.data.episode;
+    const published = this.publicCase(id);
+    if (!published) return;
+    const { caseFileStatus, ...episode } = published;
+    return episode;
+  }
+
+  publicCase(id: string) {
+    if (id === "ident") return;
+    const sample = samples.find((episode) => episode.id === id);
+    if (sample) return sample;
+    const row = this.db
+      .prepare("SELECT body FROM case_archive WHERE id = ?")
+      .get(id);
+    return row ? this.decodeArchiveEpisode(row.body) : undefined;
+  }
+
+  caseFiles(before?: unknown): { episodes: Episode[]; next: number | null } {
+    let cursor: number | undefined;
+    if (before !== undefined) {
+      if (
+        typeof before === "number" ||
+        (typeof before === "string" && /^[1-9]\d*$/.test(before))
+      )
+        cursor = Number(before);
+      if (cursor === undefined || !Number.isSafeInteger(cursor) || cursor < 1)
+        throw new StationError(400, "Invalid case files cursor.");
+    }
+    const pageSize = 50;
+    const rows =
+      cursor === undefined
+        ? this.db
+            .prepare(
+              "SELECT position, body FROM case_archive ORDER BY position DESC LIMIT ?",
+            )
+            .all(pageSize + 1)
+        : this.db
+            .prepare(
+              "SELECT position, body FROM case_archive WHERE position < ? ORDER BY position DESC LIMIT ?",
+            )
+            .all(cursor, pageSize + 1);
+    const page = rows.slice(0, pageSize);
+    return {
+      episodes: page.flatMap(
+        (row) => this.decodeArchiveEpisode(row.body) ?? [],
       ),
-      ...samples,
-    ].find((episode) => episode.id === id);
+      next: rows.length > pageSize ? Number(page.at(-1)!.position) : null,
+    };
   }
 
   private sorted(state: QueueState) {
@@ -1161,26 +1285,29 @@ export class Station {
     return this.view(item, true);
   }
 
+  private writeTransaction(write: () => void) {
+    if (this.db.transactionSync) {
+      this.db.transactionSync(write);
+      return;
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      write();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   private transaction(run: () => void) {
     const before = structuredClone(this.data);
-    const write = () => {
-      run();
-      this.data.sequence++;
-      this.persist();
-    };
     try {
-      if (this.db.transactionSync) {
-        this.db.transactionSync(write);
-      } else {
-        this.db.exec("BEGIN IMMEDIATE");
-        try {
-          write();
-          this.db.exec("COMMIT");
-        } catch (error) {
-          this.db.exec("ROLLBACK");
-          throw error;
-        }
-      }
+      this.writeTransaction(() => {
+        run();
+        this.data.sequence++;
+        this.persist();
+      });
     } catch (error) {
       this.data = before;
       throw error;
@@ -1205,17 +1332,19 @@ export class Station {
   ) {
     switch (action) {
       case "opener": {
-        const playing = this.data.queue.find(
-          (item) => item.id === this.data.playingItem,
-        );
-        if (playing) playing.state = "ready";
-        this.data.playingItem = undefined;
-        this.data.episode = openingDebate();
-        this.data.startedAtMs = this.now();
-        this.data.heldMs = 0;
-        this.data.state = "playing";
-        this.reportRotation();
-        this.publish();
+        this.transaction(() => {
+          const playing = this.data.queue.find(
+            (item) => item.id === this.data.playingItem,
+          );
+          if (playing) playing.state = "ready";
+          this.data.playingItem = undefined;
+          this.data.episode = openingDebate();
+          this.archiveEpisode(this.data.episode);
+          this.data.startedAtMs = this.now();
+          this.data.heldMs = 0;
+          this.data.state = "playing";
+          this.reportRotation();
+        });
         return;
       }
       case "skip":
@@ -1242,28 +1371,36 @@ export class Station {
       case "reject": {
         const item = this.data.queue.find((entry) => entry.id === id);
         if (!item) throw new StationError(404, "Queue item not found.");
-        const playing = item.state === "playing";
-        item.state = "rejected";
-        delete item.work;
+        this.transaction(() => {
+          const playing =
+            item.state === "playing" ||
+            (item.episode?.origin === "researched" &&
+              item.episode.id === this.data.episode.id);
+          item.state = "rejected";
+          delete item.work;
+          this.db
+            .prepare("DELETE FROM library WHERE id = ?")
+            .run(item.episode?.id ?? item.id);
+          if (item.episode?.origin === "researched") {
+            const withdrawnId = item.episode.id;
+            this.db
+              .prepare("DELETE FROM case_archive WHERE id = ?")
+              .run(withdrawnId);
+            this.data.history = this.data.history.filter(
+              ({ id }) => id !== withdrawnId,
+            );
+          }
+          item.error = "Rejected by the producer.";
+          this.handoff(
+            item.id,
+            "Director",
+            "Scout",
+            `The producer pulled ${item.topics.join(" × ")} from the queue.`,
+          );
+          this.rememberPair(item.topics);
+          if (playing) this.advancePlayback();
+        });
         this.writers.get(item.id)?.abort();
-        this.db
-          .prepare("DELETE FROM library WHERE id = ?")
-          .run(item.episode?.id ?? item.id);
-        item.error = "Rejected by the producer.";
-        this.handoff(
-          item.id,
-          "Director",
-          "Scout",
-          `The producer pulled ${item.topics.join(" × ")} from the queue.`,
-        );
-        this.rememberPair(item.topics);
-        if (playing) {
-          this.data.playingItem = undefined;
-          this.advance();
-          this.schedule(this.discovering);
-          return;
-        }
-        this.publish();
         this.schedule(this.discovering);
         return;
       }
@@ -1289,8 +1426,19 @@ export class Station {
   }
 
   private advance() {
+    this.transaction(() => this.advancePlayback());
+  }
+
+  private advancePlayback() {
     const { episode, playingItem, history } = this.data;
-    if (episode.id !== "ident") {
+    const withdrawn = this.data.queue.some(
+      (item) =>
+        item.episode?.id === episode.id &&
+        item.state === "rejected" &&
+        item.episode.origin === "researched",
+    );
+    if (episode.id !== "ident" && !withdrawn) {
+      this.archiveEpisode(episode);
       this.rememberPair(episode.topics);
       this.data.history = [
         episode,
@@ -1305,9 +1453,7 @@ export class Station {
       this.demo &&
       episode.origin === "researched" &&
       episode.id !== "debate" &&
-      !this.data.queue.some(
-        (item) => item.id === episode.id && item.state === "rejected",
-      )
+      !withdrawn
     ) {
       this.db
         .prepare("INSERT OR REPLACE INTO library VALUES (?, ?, ?)")
@@ -1324,12 +1470,12 @@ export class Station {
         this.data.sampleIndex = (this.data.sampleIndex + 1) % samples.length;
       this.data.episode = samples[this.data.sampleIndex]!;
     }
+    this.archiveEpisode(this.data.episode);
     this.data.playingItem = queued?.id;
     this.data.startedAtMs = this.now();
     this.data.state = "playing";
     this.data.heldMs = 0;
     this.reportRotation();
-    this.publish();
   }
 
   tick(allowDiscovery = true) {
@@ -1701,6 +1847,7 @@ export class Station {
               item.episode = cleared;
               item.editorial = cleared.editorial;
               item.state = "ready";
+              this.archiveEpisode(cleared, "ready");
               delete item.work;
               if (item.automatic) {
                 this.suggestionFailures = 0;

@@ -1,0 +1,232 @@
+.case-files {
+  container-type: inline-size;
+  padding: 18px var(--gutter) 36px;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.case-files h1 {
+  font-size: 26px;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+}
+
+.file-toolbar {
+  min-height: 32px;
+  margin-bottom: 16px;
+}
+
+.file-toolbar > a,
+.file-filters,
+.file-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.file-toolbar > a {
+  font-weight: 600;
+  min-height: 32px;
+}
+
+.file-toolbar > span,
+.file-meta,
+.file-notes p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-filters {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.file-filters button {
+  font-size: 13px;
+  padding-inline: 13px;
+  background: var(--surface);
+}
+
+.file-filters button[aria-pressed="true"] {
+  color: var(--link);
+  background: var(--active);
+}
+
+.file-query {
+  margin: -6px 0 8px;
+  padding-inline: 0;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.file-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.file-card,
+.file-notes section {
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.file-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.file-card:hover {
+  text-decoration: none;
+}
+
+.file-card:is(:hover, :focus-visible) h2,
+.file-meta svg,
+.file-notes svg {
+  color: var(--link);
+}
+
+.file-category {
+  color: var(--link);
+  text-transform: uppercase;
+  font: 500 11px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+}
+
+.file-card h2,
+.file-reader article h2 {
+  font-size: 18px;
+}
+
+.file-card p {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.file-meta {
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.file-reader {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  align-items: start;
+  gap: clamp(20px, 3cqw, 48px);
+}
+
+.file-reader article {
+  max-width: 80ch;
+  justify-self: center;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.file-reader h1 {
+  margin: 6px 0 10px;
+  font-size: clamp(26px, 3cqw, 36px);
+}
+
+.file-summary {
+  font-size: 16px;
+}
+
+.file-reader article section,
+.file-question {
+  margin-top: 20px;
+}
+
+.file-question {
+  padding: 12px 16px;
+  background: var(--surface);
+  border-left: 3px solid var(--link);
+}
+
+.file-reader article .file-question h2 {
+  color: var(--link);
+  font-size: 15px;
+}
+
+.file-reader article h2 {
+  margin-bottom: 6px;
+}
+
+.file-citation {
+  display: inline-block;
+  padding-inline-start: 4px;
+  font: 500 12px/2 var(--mono);
+  vertical-align: 1px;
+}
+
+.file-notes {
+  display: grid;
+  gap: 12px;
+}
+
+.file-notes section > a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--body);
+}
+
+.file-notes section > a:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.file-notes section > a span:first-child:not(:only-of-type) {
+  flex: none;
+  color: var(--link);
+  font: 500 12px var(--mono);
+}
+
+.file-notes svg {
+  flex: none;
+  margin-left: auto;
+  align-self: center;
+}
+
+.file-notes p {
+  margin-top: 12px;
+}
+
+@container (max-width: 920px) {
+  .file-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 720px) {
+  .file-reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 580px) {
+  .file-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .file-filters button {
+    padding-inline: 10px;
+  }
+}
+
+.file-pagination {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.file-pagination button {
+  background: var(--raised);
+}

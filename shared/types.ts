@@ -33,6 +33,7 @@ export type Episode = {
   origin: "sample" | "researched";
   writer: "authored" | "template" | "openai";
   editorial?: Editorial;
+  caseFileStatus?: "ready" | "aired";
 };
 export type StationSnapshot = {
   sequence: number;
