@@ -1,4 +1,7 @@
 const drawings: Record<string, string> = {
+  "Artificial intelligence": '<rect x="38" y="15" width="84" height="66" rx="14" fill="#83c8c3"/><rect x="51" y="30" width="58" height="29" rx="8"/><path d="M80 15V6M63 69h34M29 32v31m102-31v31" stroke-width="6"/><circle cx="68" cy="44" r="6" fill="#fff"/><circle cx="92" cy="44" r="6" fill="#fff"/>',
+  Democracy: '<path d="M23 39h114v46H23z" fill="#386594"/><path d="M23 39l16-17h84l14 17z" fill="#afd1d7"/><path d="M55 31h50" stroke-width="6"/><path d="M59 31L53 8l44-6 5 29" fill="#fffdf7"/><path d="M65 16l10 9L90 9" fill="none" stroke="#c33d2e" stroke-width="5"/><path d="M55 60h50" stroke="white" stroke-width="6"/>',
+  Aristotle: '<path fill="#d0af7f" d="M34 88l30-21 3-14q-27-36 11-44 33-4 31 22l7 10-8 5-4 21-14 4 18 17z"/><path fill="#faf2db" d="M58 44Q37 23 59 13 72-5 92 7q22 0 16 19L87 22l-13 21-6-9-3 13zM78 45l27 3 5 13-11 16-24-10z"/><circle cx="96" cy="33" r="2"/>',
   "Formula One":
     '<path fill="#df392d" d="M8 61l52-10 21-22h23l16 17 27-4 4 24H8z"/><path d="M15 51v17M130 42V22h22v5h-22M62 50l30-7 25 5M49 58l53-3"/><path fill="#182127" d="M68 44q0-21 16-8v8z"/><circle cx="40" cy="62" r="16"/><circle cx="126" cy="60" r="20"/><g stroke="#fff1d9" fill="#777"><circle cx="40" cy="62" r="7"/><circle cx="126" cy="60" r="9"/></g>',
   Coffee:

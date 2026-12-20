@@ -1,3 +1,4 @@
+import { localModels, localStage } from "./local-bridge.js";
 import { z } from "zod";
 import type { Cue, Editorial, Episode } from "../shared/types.js";
 
@@ -12,6 +13,7 @@ export type CreativeModels = {
 };
 
 export type CreativeConfig = {
+  local: boolean;
   enabled: boolean;
   gatewayUrl: string | null;
   apiKey: string;
@@ -29,6 +31,8 @@ export type CreativeRuntimeOptions = {
 };
 
 export type CreativeRuntimeStats = {
+  active: {caseId:string; role:keyof CreativeModels}[];
+  local: boolean;
   enabled: boolean;
   configured: boolean;
   usedRequests: number;
@@ -44,7 +48,7 @@ export const DEFAULT_CREATIVE_MODELS: Readonly<CreativeModels> = Object.freeze({
   editor: "gemini-4-carbon",
 });
 
-/** Station.research() enforces a 125s deadline across creative writing + voice synthesis. */
+/** Standard preparation deadline. Demo audience shows allow additional time for voice fallback. */
 export const STATION_PREPARE_DEADLINE_MS = 125_000;
 export const DEFAULT_CREATIVE_TIMEOUT_MS = 25_000;
 export const MIN_CREATIVE_TIMEOUT_MS = 1_000;
@@ -154,7 +158,9 @@ export function readCreativeConfig(
   env: NodeJS.ProcessEnv = process.env,
   timeoutOverrideMs?: number,
 ): CreativeConfig {
+  const local = env.CREATIVE_TRANSPORT === "local";
   const enabled = env.CREATIVE_AGENTS_ENABLED === "true";
+  const ceiling = local ? 110_000 : MAX_CREATIVE_TIMEOUT_MS;
   const gatewayUrl = normalizeGatewayUrl(env.CREATIVE_GATEWAY_URL);
   const apiKey = env.CREATIVE_API_KEY?.trim() ?? "";
 
@@ -162,30 +168,35 @@ export function readCreativeConfig(
   const requestLimit =
     Number.isSafeInteger(parsedCap) && parsedCap > 0 ? parsedCap : 0;
 
-  let timeoutMs = DEFAULT_CREATIVE_TIMEOUT_MS;
+  let timeoutMs = local ? ceiling : DEFAULT_CREATIVE_TIMEOUT_MS;
   if (
     typeof timeoutOverrideMs === "number" &&
     Number.isFinite(timeoutOverrideMs) &&
     timeoutOverrideMs > 0
   ) {
-    timeoutMs = Math.min(MAX_CREATIVE_TIMEOUT_MS, Math.floor(timeoutOverrideMs));
+    timeoutMs = Math.min(ceiling, Math.floor(timeoutOverrideMs));
   } else {
     const parsedTimeout = Number(env.CREATIVE_TIMEOUT_MS);
     if (Number.isFinite(parsedTimeout) && parsedTimeout > 0) {
       timeoutMs = Math.min(
-        MAX_CREATIVE_TIMEOUT_MS,
+        ceiling,
         Math.max(MIN_CREATIVE_TIMEOUT_MS, Math.floor(parsedTimeout)),
       );
     }
   }
 
   return {
+    local,
     enabled,
     gatewayUrl,
     apiKey,
     requestLimit,
     timeoutMs,
-    models: {
+    models: local ? {
+      showrunner: env.CREATIVE_LOCAL_SHOWRUNNER ?? localModels.showrunner,
+      skeptic: env.CREATIVE_LOCAL_SKEPTIC ?? localModels.skeptic,
+      editor: env.CREATIVE_LOCAL_EDITOR ?? localModels.editor,
+    } : {
       showrunner: parseModelId(
         env.CREATIVE_SHOWRUNNER_MODEL,
         DEFAULT_CREATIVE_MODELS.showrunner,
@@ -586,8 +597,12 @@ function buildEditorPrompt(): string {
   ].join(" ");
 }
 
+type Report = (from: string, to: string, message: string, creative?: boolean) => void;
+
 export class CreativeRuntime {
   private usedRequests = 0;
+  private reserved = 0;
+  private active = new Set<CreativeRuntimeStats["active"][number]>();
   private recentTheories: string[] = [];
   private readonly env: NodeJS.ProcessEnv;
   private readonly customFetch?: typeof fetch;
@@ -607,10 +622,12 @@ export class CreativeRuntime {
 
   stats(): CreativeRuntimeStats {
     const cfg = this.config();
-    const remaining = Math.max(0, cfg.requestLimit - this.usedRequests);
+    const remaining = Math.max(0, cfg.requestLimit - this.usedRequests - this.reserved);
     return {
+      active: [...this.active],
+      local: cfg.local,
       enabled: cfg.enabled,
-      configured: Boolean(cfg.enabled && cfg.gatewayUrl && cfg.apiKey && cfg.requestLimit > 0),
+      configured: Boolean(cfg.enabled && (cfg.local || (cfg.gatewayUrl && cfg.apiKey)) && cfg.requestLimit > 0),
       usedRequests: this.usedRequests,
       requestLimit: cfg.requestLimit,
       remainingRequests: remaining,
@@ -633,7 +650,17 @@ export class CreativeRuntime {
     systemPrompt: string,
     payload: unknown,
     deadlineMs: number,
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    signal?.throwIfAborted();
+    if (config.local) {
+      const remaining = deadlineMs - this.now();
+      if (remaining <= 0) throw new Error("Creative deadline exceeded");
+      this.reserveRequest(config.requestLimit);
+      const timeout = AbortSignal.timeout(remaining);
+      return localStage(this.env, model, systemPrompt, payload,
+        signal ? AbortSignal.any([signal, timeout]) : timeout);
+    }
     if (!config.gatewayUrl || !config.apiKey) {
       throw new Error("Creative gateway not configured");
     }
@@ -675,7 +702,7 @@ export class CreativeRuntime {
               { role: "user", content: JSON.stringify(payload) },
             ],
           }),
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([controller.signal,signal]) : controller.signal,
         }),
         timeoutPromise,
       ]);
@@ -697,21 +724,20 @@ export class CreativeRuntime {
     }
   }
 
-  async enhance<T extends Episode>(input: T): Promise<T> {
+  async enhance<T extends Episode>(input: T, report?: Report, recentLines: string[] = [], signal?: AbortSignal): Promise<T> {
     const fallback = structuredClone(input);
     const config = this.config();
 
     if (
       !config.enabled ||
-      !config.gatewayUrl ||
-      !config.apiKey ||
+      (!config.local && (!config.gatewayUrl || !config.apiKey)) ||
       config.requestLimit <= 0
     ) {
       return fallback;
     }
 
     // Require enough per-process budget for the complete 3-agent room before spending any call.
-    if (this.usedRequests + REQUESTS_PER_EPISODE > config.requestLimit) {
+    if (this.usedRequests + this.reserved + REQUESTS_PER_EPISODE > config.requestLimit) {
       return fallback;
     }
 
@@ -759,18 +785,38 @@ export class CreativeRuntime {
         kind: cue.kind,
         currentText: cue.text,
       })),
-      recentTheories: this.recentTheories,
+      recentTheories: [...new Set([...recentLines, ...this.recentTheories])].slice(0, 5),
     };
 
+    this.reserved += REQUESTS_PER_EPISODE;
+    let outstanding = REQUESTS_PER_EPISODE;
+    let current: keyof CreativeModels = "showrunner";
+    const stage = async (
+      role: keyof CreativeModels,
+      temperature: number,
+      instructions: string,
+      payload: unknown,
+    ) => {
+      current = role;
+      outstanding--;
+      this.reserved--;
+      const job = {caseId: input.id, role};
+      this.active.add(job);
+      try {
+        return await this.requestStageJson(
+          config, config.models[role], temperature, instructions, payload, deadlineMs, signal,
+        );
+      } finally {
+        this.active.delete(job);
+      }
+    };
     try {
       // Stage 1: Showrunner writes competing creative dialogue drafts.
-      const rawShowrunner = await this.requestStageJson(
-        config,
-        config.models.showrunner,
+      const rawShowrunner = await stage(
+        "showrunner",
         0.8,
         buildShowrunnerPrompt(),
         sharedContext,
-        deadlineMs,
       );
       const showrunner = validateShowrunnerOutput(
         rawShowrunner,
@@ -779,17 +825,18 @@ export class CreativeRuntime {
       );
       const candidateIds = new Set(showrunner.candidates.map((c) => c.id));
 
+      report?.("Showrunner", "Skeptic", showrunner.candidates
+        .map(({ id, angle }) => `${id} · ${angle}`).join("\n"));
+
       // Stage 2: Skeptic challenges and improves the competing drafts.
-      const rawSkeptic = await this.requestStageJson(
-        config,
-        config.models.skeptic,
+      const rawSkeptic = await stage(
+        "skeptic",
         0.5,
         buildSkepticPrompt(),
         {
           ...sharedContext,
           candidates: showrunner.candidates,
         },
-        deadlineMs,
       );
       const skeptic = validateSkepticOutput(
         rawSkeptic,
@@ -798,10 +845,12 @@ export class CreativeRuntime {
         expectedEvidenceIds,
       );
 
+      report?.("Skeptic", "Editor", skeptic.revised
+        .map(({ id, critique }) => `${id} · ${critique}`).join("\n"));
+
       // Stage 3: Editor selects and reviews the winning dialogue.
-      const rawEditor = await this.requestStageJson(
-        config,
-        config.models.editor,
+      const rawEditor = await stage(
+        "editor",
         0.2,
         buildEditorPrompt(),
         {
@@ -809,7 +858,6 @@ export class CreativeRuntime {
           drafts: showrunner.candidates,
           revisions: skeptic.revised,
         },
-        deadlineMs,
       );
       const { parsed: editor, lineMap, cleanReview } = validateEditorOutput(
         rawEditor,
@@ -857,9 +905,13 @@ export class CreativeRuntime {
         this.recentTheories.splice(5);
       }
 
+      report?.("Editor", "Verifier", `Selected ${editor.selectedId}. ${cleanReview}`);
       return updated;
     } catch {
+      report?.("Editor", "Verifier", config.local ? `Local ${current} failed on ${config.models[current]}. Using the approved draft.` : "Creative pass failed. Check the original script instead.");
       return fallback;
+    } finally {
+      this.reserved -= outstanding;
     }
   }
 }
@@ -886,6 +938,13 @@ export async function prepareCreative<T extends Episode>(
 export function wrapPrepare<T extends Episode>(
   next: (episode: T) => Promise<T>,
   runtime: CreativeRuntime = defaultRuntime,
-): (episode: T) => Promise<T> {
-  return async (episode: T) => next(await runtime.enhance(episode));
+): (episode: T, report?: Report, recentLines?: string[], signal?: AbortSignal) => Promise<T> {
+  return async (episode, report, recentLines, signal) => {
+    const relay: Report | undefined = report
+      ? (from, to, message) => report(from, to, message, true)
+      : undefined;
+    const draft = await runtime.enhance(episode, relay, recentLines, signal);
+    signal?.throwIfAborted();
+    return next(draft);
+  };
 }

@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "demo": "PORT=${PORT:-5174} DEMO_MODE=true WIKI_LIVE=true DATABASE_PATH=data/demo.sqlite npm run dev",
     "dev": "tsx --env-file-if-exists=.env server/index.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.cloudflare.json",
     "test": "tsx --test server/*.test.ts",
+    "bridge:check": "tsx --env-file-if-exists=.env server/bridge-check.ts",
     "test:e2e": "playwright test",
     "start": "NODE_ENV=production npm run dev",
     "cloudflare:dev": "npm run build && wrangler dev --local",

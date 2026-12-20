@@ -1,3 +1,4 @@
+import { caseStatus, pinnedRequest } from "./Audience";
 import { useEffect, useRef, useState } from "react";
 import {
   CHAT_MESSAGE_LIMIT,
@@ -15,19 +16,23 @@ import {
   MessageCircle,
   X,
 } from "lucide-react";
-import { duration, post } from "./playback";
+import { duration, post, type Snapshot } from "./playback";
 
 export function Chat({
+  station,
   viewers,
   episode,
   messages = [],
   offline,
 }: {
+  station: Snapshot;
   viewers?: number;
   episode: Episode;
   messages?: ChatMessage[];
   offline: boolean;
 }) {
+  const pinned = pinnedRequest(station);
+  const requests = new Map(station.queue?.map((q) => [q.id, q]));
   const log = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,12 +56,14 @@ export function Chat({
           </span>
         )}
       </div>
-      {episode.id !== "ident" && (
+      {(pinned || episode.id !== "ident") && (
         <div className="pinned">
           <Pin size={15} />
           <div>
-            <b>On the desk</b>
-            <span>{episode.cues[0]?.text}</span>
+            <b>{pinned ? pinned.topics.join(" × ") : "On the desk"}</b>
+            <span>
+              {pinned ? caseStatus(pinned, station) : episode.cues[0]?.text}
+            </span>
           </div>
         </div>
       )}
@@ -78,7 +85,11 @@ export function Chat({
           </div>
         )}
         {messages.map((m) => (
-          <div className="message" key={m.id}>
+          <div
+            className={m.caseId ? "message chat-highlight" : "message"}
+            key={m.id}
+          >
+            {m.caseId && <strong>★ Audience pick</strong>}
             <b>{m.author}</b>{" "}
             <time>
               {new Date(m.sentAt).toLocaleTimeString([], {
@@ -89,6 +100,9 @@ export function Chat({
             <div className={m.text.startsWith(">") ? "quote" : ""}>
               {m.text}
             </div>
+            {m.caseId && requests.has(m.caseId) && (
+              <small>{caseStatus(requests.get(m.caseId)!, station)}</small>
+            )}
           </div>
         ))}
       </div>

@@ -51,4 +51,14 @@ export type ChatMessage = {
   author: string;
   text: string;
   sentAt: number;
+  caseId?: string;
+};
+
+export type AgentMessage = {
+  id: number;
+  at: number;
+  from: string;
+  to: string;
+  message: string;
+  caseId?: string;
 };

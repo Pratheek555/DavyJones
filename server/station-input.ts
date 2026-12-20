@@ -10,7 +10,7 @@ export const chatSchema = z.object({
 });
 export const producerSchema = z
   .object({
-    action: z.enum(["skip", "hold", "resume", "reject", "standby", "cut"]),
+    action: z.enum(["opener", "skip", "hold", "resume", "reject", "standby", "cut"]),
     id: z.string().uuid().optional(),
   })
   .refine(({ action, id }) => action !== "reject" || Boolean(id));

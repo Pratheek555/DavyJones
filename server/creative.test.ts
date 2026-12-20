@@ -660,7 +660,14 @@ test("wrapPrepare runs creative writing before downstream voice preparation and 
     return withAudio;
   }, runtime);
 
-  const out = await wrapped(episode);
+  const messages: string[] = [];
+  const out = await wrapped(episode, (from, to, message) => {
+    messages.push(`${from} → ${to} · ${message}`);
+  });
+  assert.equal(messages.length, 3);
+  assert.match(messages[0]!, /^Showrunner → Skeptic/);
+  assert.match(messages[1]!, /^Skeptic → Editor/);
+  assert.match(messages[2]!, /^Editor → Verifier .*Sharpest visual contrast/);
   assert.equal(calls.length, 3);
   assert.deepEqual(order, ["voice"]);
   assert.match(voiceSawTheory, /^Our fictional theory\? Penguins operate a velvet-rope polar sauna/);

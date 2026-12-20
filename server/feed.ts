@@ -1,4 +1,5 @@
-import { safeTitle, Wiki } from "./wiki.js";
+import { isScoutTopic, scoutDomain } from "./newsroom.js";
+import { titleKey, Wiki } from "./wiki.js";
 
 type Change = { title: string; timestamp: number };
 type RawChange = {
@@ -23,7 +24,19 @@ export class EditFeed {
   }
 
   get recent() {
-    return this.changes.slice();
+    const cutoff = Date.now() - 30 * 60_000;
+    const seen = new Set<string>();
+    const leads: Change[] = [];
+    const rest: Change[] = [];
+    for (const edit of this.changes) {
+      if (edit.timestamp < cutoff) continue;
+      const domain = scoutDomain(edit.title);
+      if (domain !== "general" && !seen.has(domain)) {
+        seen.add(domain);
+        leads.push(edit);
+      } else rest.push(edit);
+    }
+    return [...leads, ...rest];
   }
 
   private ingest(raw: RawChange) {
@@ -32,18 +45,23 @@ export class EditFeed {
       raw.bot !== false ||
       (raw.namespace ?? raw.ns) !== 0 ||
       !raw.title ||
-      !safeTitle(raw.title)
+      !isScoutTopic(raw.title)
     )
       return;
     const timestamp =
       typeof raw.timestamp === "number"
         ? raw.timestamp * 1000
         : Date.parse(raw.timestamp ?? "");
-    if (!Number.isFinite(timestamp)) return;
+    if (!Number.isFinite(timestamp) || timestamp > Date.now() + 60_000) return;
+    const key = titleKey(raw.title);
+    const previous = this.changes.find((edit) => titleKey(edit.title) === key);
+    if (previous && previous.timestamp >= timestamp) return;
     this.changes = [
       { title: raw.title, timestamp },
-      ...this.changes.filter((edit) => edit.title !== raw.title),
-    ].slice(0, 50);
+      ...this.changes.filter((edit) => titleKey(edit.title) !== key),
+    ]
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 50);
   }
 
   start() {
