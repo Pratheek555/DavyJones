@@ -2,26 +2,35 @@ import { useState, useRef, useEffect, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowDownUp,
-  ArrowRight,
   Volume2,
   VolumeX,
   Maximize,
   Minimize,
+  ListVideo,
+  Plus,
   BookOpen,
-  Clock3,
-  ChevronUp,
+  Search,
+  PanelLeft,
+  Sun,
+  Moon,
   Radio,
-  RotateCcw,
+  Users,
+  ListOrdered,
+  ArrowLeft,
+  ChevronUp,
   X,
-  FolderOpen,
   ExternalLink,
 } from "lucide-react";
-import "@fontsource/barlow-condensed/latin-700.css";
-import "@fontsource/barlow-condensed/latin-800.css";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
+import "@fontsource-variable/inter";
 import "./style.css";
+import "./channel.css";
+import { Chat, Archive } from "./community";
+import "./player.css";
+import "./rail.css";
+import "./secondary.css";
 import { Art } from "./topics";
 import {
   duration,
@@ -142,7 +151,7 @@ function caption(c: Cue, ms: number, total: number) {
   let len = 0;
   return groups.find((g) => (len += g.length + 1) > n) ?? groups.at(-1);
 }
-function Rail({ s }: { s: Snapshot }) {
+function Rail({ s, close }: { s: Snapshot; close: () => void }) {
   const [a, A] = useState(""),
     [b, B] = useState(""),
     [notice, msg] = useState(""),
@@ -167,18 +176,64 @@ function Rail({ s }: { s: Snapshot }) {
     .reverse()
     .sort((a, b) => Number(!!a.error) - Number(!!b.error));
   return (
-    <aside>
+    <aside id="submit">
+      <div className="rail-title">
+        <h3>
+          <ListVideo size={18} />
+          Up next
+        </h3>
+        <button onClick={close} aria-label="Close sidebar">
+          <X size={18} />
+        </button>
+      </div>
+      <section>
+        {s.next.map((e, i) => (
+          <div className="up" key={i}>
+            <span className="position">{String(i + 1).padStart(2, "0")}</span>
+            <div>
+              <small>Case {e.id.slice(0, 6)}</small>
+              <b>{label(e)}</b>
+            </div>
+          </div>
+        ))}
+      </section>
+      <section>
+        <h3>
+          <ListOrdered size={17} /> Audience queue{" "}
+          <small>
+            ({items.filter((q) => !q.error && q.state !== "rejected").length})
+          </small>
+        </h3>
+        {!items.length && <p>No cases in the queue yet.</p>}
+        {items.map((q) => (
+          <div key={q.id} className="request">
+            <div>
+              {q.topics.join(" × ")}
+              <small>{q.error || q.state}</small>
+            </div>
+            <button
+              disabled={q.voted || !!q.error || q.state === "rejected"}
+              aria-label="Vote"
+              onClick={() =>
+                post("vote", { id: q.id }).catch((e) => msg(e.message))
+              }
+            >
+              <ChevronUp size={16} />
+              {q.votes}
+            </button>
+          </div>
+        ))}
+      </section>
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
           void submit();
         }}
       >
-        <div className="eyebrow">
-          <Radio size={17} /> Audience desk
-        </div>
-        <h2>Connect two things</h2>
-        <p>Give the investigator two Wikipedia topics to connect on air.</p>
+        <h2>
+          <Plus size={17} /> New case
+        </h2>
+        <p>Pick two Wikipedia topics for Davy to connect on air.</p>
         <div className="inputs">
           <label>
             Topic A
@@ -212,54 +267,9 @@ function Rail({ s }: { s: Snapshot }) {
         </div>
         <button className="send" disabled={busy}>
           {busy ? "Checking…" : "Submit a case"}
-          <ArrowRight size={19} />
         </button>
         <div role="status">{notice}</div>
       </form>
-      <section>
-        <div className="row">
-          <h3>Up next</h3>
-          <Clock3 size={17} />
-        </div>
-        {s.next.map((e, i) => (
-          <div className="up" key={i}>
-            <div className="thumb">
-              <Art name={e.topics[0]} />
-            </div>
-            <div>
-              <small>Case {e.id.slice(0, 6)}</small>
-              <b>{label(e)}</b>
-            </div>
-          </div>
-        ))}
-      </section>
-      <section>
-        <h3>
-          Audience queue{" "}
-          <small>
-            ({items.filter((q) => !q.error && q.state !== "rejected").length})
-          </small>
-        </h3>
-        {!items.length && <p>No requests yet. Submit a pair above.</p>}
-        {items.map((q) => (
-          <div key={q.id} className="request">
-            <div>
-              {q.topics.join(" × ")}
-              <small>{q.error || q.state}</small>
-            </div>
-            <button
-              disabled={q.voted || !!q.error || q.state === "rejected"}
-              aria-label="Vote"
-              onClick={() =>
-                post("vote", { id: q.id }).catch((e) => msg(e.message))
-              }
-            >
-              <ChevronUp size={16} />
-              {q.votes}
-            </button>
-          </div>
-        ))}
-      </section>
     </aside>
   );
 }
@@ -384,6 +394,28 @@ function App() {
     [sound, mute] = useState(false),
     [drawer, inspect] = useState<Episode>(),
     [full, F] = useState(false);
+  const [query, setQuery] = useState("");
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1100);
+  const [light, setLight] = useState(
+    () => localStorage.getItem("channel-theme") === "light",
+  );
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    localStorage.setItem("channel-theme", light ? "light" : "dark");
+  }, [light]);
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 1100px)");
+    const resize = () => setRailOpen(wide.matches);
+    const dismiss = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !wide.matches) setRailOpen(false);
+    };
+    wide.addEventListener("change", resize);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      wide.removeEventListener("change", resize);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, []);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (s?.state === "standby") replay(undefined);
@@ -410,7 +442,14 @@ function App() {
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
-  if (!s || !e || !c) return <main>Connecting to Davy Jones…</main>;
+  if (!s || !e || !c)
+    return (
+      <main className="loading" role="status">
+        {offline
+          ? "Connection lost. Reconnecting…"
+          : "Connecting to Davy Jones…"}
+      </main>
+    );
   if (producer) return <Producer s={s} />;
   const open = () => inspect(e);
   const board = ["board", "reveal", "verdict"].includes(c.shot);
@@ -463,16 +502,6 @@ function App() {
             />
             <audio muted ref={av.remote} />
             {board && <Board e={e} revealed={c.shot !== "board"} open={open} />}
-            {c.shot === "cutaway" &&
-              (e.origin === "sample" ? (
-                <img
-                  className="cut"
-                  src={"/cases/" + e.id + ".svg"}
-                  alt="Fictional reconstruction"
-                />
-              ) : (
-                <Board e={e} revealed open={open} />
-              ))}
             {c.shot === "skeptic" && (
               <div className="skeptic">
                 Skeptic · Line 02
@@ -486,10 +515,10 @@ function App() {
           </>
         )}
         {ident && <div className="ident">DAVY JONES</div>}
-        <div className="bug">
+        <div className="bug" data-live={status === "On air"}>
           <span>
             <i />
-            {status}
+            {status === "On air" ? "LIVE" : status}
           </span>
           <b>Case {e.id.slice(0, 6)}</b>
         </div>
@@ -565,59 +594,147 @@ function App() {
         {drawer && <Sources e={drawer} close={() => inspect(undefined)} />}
       </div>
     );
+  const cases = [
+    ...s.history,
+    ...samples.filter(
+      (sample) => !s.history.some((item) => item.id === sample.id),
+    ),
+  ];
+  const search = query.trim().toLowerCase();
+  const results = cases.filter((item) =>
+    [
+      item.headline,
+      ...item.topics,
+      item.id,
+      ...item.cues.map((cue) => cue.text),
+    ].some((field) => field.toLowerCase().includes(search)),
+  );
+  const showLive = () => {
+    replay(undefined);
+    window.scrollTo(0, 0);
+  };
+  const newCase = () => {
+    setRailOpen(true);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>("#submit input")?.focus(),
+    );
+  };
   return (
     <>
       <header>
-        <div className="wrap row">
-          <div className="logo">
-            <img src="/pin.svg" />
-            DAVY <b>JONES</b>
-          </div>
-          <div className="station">
-            <Radio size={19} /> {status}{" "}
-            <time>{new Date(now).toLocaleTimeString("en-GB")}</time>
-          </div>
+        <div className="brand">
+          <button
+            aria-label="Toggle sidebar"
+            aria-controls="submit"
+            aria-expanded={railOpen}
+            onClick={() => setRailOpen(!railOpen)}
+          >
+            <PanelLeft size={20} />
+          </button>
+          <a href="#live" onClick={showLive}>
+            Davy <span>Jones</span>
+          </a>
+        </div>
+        <nav>
+          <a className="live-tab" href="#live" onClick={showLive}>
+            <Radio size={17} />
+            Live
+          </a>
+          <a href="#replays">Replays</a>
+        </nav>
+        <form
+          className="search"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            document.getElementById("replays")?.scrollIntoView();
+          }}
+        >
+          <input
+            type="search"
+            aria-label="Search cases"
+            value={query}
+            placeholder="Search cases"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <button aria-label="Search">
+            <Search size={18} />
+          </button>
+        </form>
+        <div className="actions">
+          <button
+            aria-label={light ? "Use dark theme" : "Use light theme"}
+            onClick={() => setLight(!light)}
+          >
+            {light ? <Moon size={19} /> : <Sun size={19} />}
+          </button>
+          <button className="primary" onClick={newCase}>
+            <Plus size={17} />
+            New case
+          </button>
         </div>
       </header>
-      <main className="wrap layout">
-        <div>
-          {player}
-          <div className="info row">
-            <div>
-              <small>
-                {local ? "Playing locally" : "Now investigating"} ·{" "}
-                {e.origin === "sample" ? "Sample case" : "Researched case"}
-              </small>
-              <h1>{label(e)}</h1>
-            </div>
-            {local && (
-              <button onClick={() => replay(undefined)}>Return to live</button>
-            )}
-            <button onClick={open}>
-              <BookOpen size={18} /> Sources ({e.evidence.length})
-            </button>
+      <div className="workspace" data-open={railOpen}>
+        {railOpen && (
+          <button
+            className="veil"
+            aria-label="Dismiss sidebar"
+            onClick={() => setRailOpen(false)}
+          />
+        )}
+        <Rail s={s} close={() => setRailOpen(false)} />
+        <main className="channel">
+          <div className="hero" id="live">
+            {player}
+            <Chat
+              messages={s.chat}
+              offline={offline}
+              viewers={s.viewerCount}
+              episode={s.episode}
+            />
           </div>
-          <section className="recent">
-            <h3>
-              <FolderOpen size={20} />
-              {s.history.length ? "Recent cases" : "Sample cases"}
-            </h3>
-            <div className="archive">
-              {(s.history.length ? s.history : samples).slice(0, 6).map((v) => (
-                <button
-                  disabled={ident}
-                  key={v.id}
-                  onClick={() => replay({ e: v, start: now })}
-                >
-                  <RotateCcw size={16} />
-                  {label(v)}
-                </button>
-              ))}
+          <div className="info">
+            <div className="about">
+              <h1>{label(e)}</h1>
+              <div className="byline">
+                <b>Davy Jones</b>
+                <span>Case {e.id.slice(0, 6)}</span>
+                <span>
+                  {e.origin === "sample" ? "Sample case" : "Wikipedia research"}
+                </span>
+              </div>
             </div>
-          </section>
-        </div>
-        <Rail s={s} />
-      </main>
+            <div className="case-actions">
+              {!offline && s.viewerCount !== undefined && (
+                <span className="audience">
+                  <Users size={16} />
+                  {s.viewerCount} {s.viewerCount === 1 ? "viewer" : "viewers"}
+                </span>
+              )}
+              {local && (
+                <button className="primary" onClick={showLive}>
+                  <ArrowLeft size={16} />
+                  Return to live
+                </button>
+              )}
+              <button onClick={open}>
+                <BookOpen size={16} />
+                Sources ({e.evidence.length})
+              </button>
+            </div>
+          </div>
+          <Archive
+            cases={results}
+            query={query.trim()}
+            clear={() => setQuery("")}
+            disabled={ident}
+            play={(episode) => {
+              replay({ e: episode, start: now });
+              window.scrollTo(0, 0);
+            }}
+          />
+        </main>
+      </div>
       {drawer && <Sources e={drawer} close={() => inspect(undefined)} />}
     </>
   );

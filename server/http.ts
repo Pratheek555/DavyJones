@@ -1,4 +1,5 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import type { ChatMessage } from "../shared/types.js";
 import express, {
   type NextFunction,
   type Request,
@@ -84,9 +85,29 @@ export function mountStation(
     return id;
   }
 
-  api.get("/station", (req, res) =>
-    res.json(station.snapshot(session(req, res))),
-  );
+  const chat: ChatMessage[] = [];
+  const viewers = new Map<() => void, string>();
+  const snapshotFor = (id: string) => ({
+    ...station.snapshot(id),
+    chat,
+    viewerCount: new Set(viewers.values()).size,
+  });
+  api.get("/station", (req, res) => res.json(snapshotFor(session(req, res))));
+  api.post("/chat", (req, res) => {
+    const message = z.string().trim().min(1).max(280).safeParse(req.body?.text);
+    if (!message.success)
+      throw new StationError(400, "Enter 1–280 characters.");
+    const author =
+      "Viewer " +
+      createHash("sha256").update(session(req, res)).digest("hex").slice(0, 6);
+    const sentAt = Date.now();
+    if (chat.some((m) => m.author === author && sentAt - m.sentAt < 1000))
+      throw new StationError(429, "Wait a second before sending again.");
+    chat.push({ id: randomUUID(), author, text: message.data, sentAt });
+    if (chat.length > 50) chat.shift();
+    for (const send of viewers.keys()) send();
+    res.status(201).json({ ok: true });
+  });
   api.get("/health", (_req, res) => res.json(station.health()));
   api.get("/history", (_req, res) =>
     res.json({ history: station.snapshot().history }),
@@ -116,7 +137,7 @@ export function mountStation(
     let waiting = false;
     const send = () => {
       if (res.destroyed || waiting) return;
-      const snapshot = station.snapshot(id);
+      const snapshot = snapshotFor(id);
       waiting = !res.write(
         `id: ${snapshot.sequence}\ndata: ${JSON.stringify(snapshot)}\n\n`,
       );
@@ -126,10 +147,12 @@ export function mountStation(
       send();
     });
     const unsubscribe = station.subscribe(send);
+    if (req.query.channel === "1") viewers.set(send, id);
     const timer = setInterval(send, 5000);
     apiEventCount++;
     res.once("close", () => {
       apiEventCount--;
+      viewers.delete(send);
       clearInterval(timer);
       unsubscribe();
     });

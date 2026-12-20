@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { Cue, Episode, StationSnapshot } from "../shared/types";
+import type {
+  ChatMessage,
+  Cue,
+  Episode,
+  StationSnapshot,
+} from "../shared/types";
 import type { SimliClient } from "simli-client";
 export type Snapshot = StationSnapshot & {
+  chat?: ChatMessage[];
+  viewerCount?: number;
   heldMs?: number;
   next: Episode[];
   history: Episode[];
@@ -47,7 +54,9 @@ export function useStation() {
       set(s);
       disconnect(false);
     };
-    const stream = new EventSource("/api/events");
+    const stream = new EventSource(
+      location.pathname === "/" ? "/api/events?channel=1" : "/api/events",
+    );
     stream.onmessage = (m) => receive(JSON.parse(m.data));
     stream.onerror = () => disconnect(true);
     const sync = () =>

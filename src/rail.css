@@ -1,0 +1,173 @@
+.workspace[data-open="false"] > aside,
+.veil {
+  display: none;
+}
+
+.workspace > aside {
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  height: calc(100dvh - var(--bar));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 12px 16px 24px;
+  overflow-wrap: anywhere;
+}
+
+.rail-title,
+.workspace aside :is(h2, h3),
+.up,
+.request {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rail-title,
+.request {
+  justify-content: space-between;
+}
+
+.rail-title button {
+  padding: 6px;
+  margin-right: -6px;
+  color: var(--muted);
+}
+
+.workspace aside :is(h2, h3) svg {
+  color: var(--link);
+  flex: none;
+}
+
+.workspace aside section + section,
+.workspace aside form {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 18px;
+}
+
+.up {
+  margin-top: 12px;
+  gap: 10px;
+}
+
+.position {
+  font: 500 12px var(--mono);
+  color: var(--muted);
+  align-self: flex-start;
+  margin-top: 1px;
+}
+.up > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.up b,
+.request {
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.workspace aside small {
+  display: block;
+  font:
+    400 12px/1.35 "Inter Variable",
+    sans-serif;
+  color: var(--muted);
+}
+
+.workspace aside p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.request {
+  margin-top: 14px;
+}
+
+.request small {
+  margin-top: 3px;
+}
+
+.request button {
+  flex: none;
+  padding: 4px 9px;
+  gap: 3px;
+  color: var(--link);
+  background: var(--active);
+}
+
+.inputs {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  margin: 14px 0;
+}
+
+.inputs label {
+  display: grid;
+  gap: 6px;
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inputs input {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  scroll-margin-block: 100px;
+}
+
+.inputs .swap {
+  position: absolute;
+  right: 0;
+  bottom: 41px;
+  padding: 6px;
+  color: var(--link);
+}
+
+.workspace aside .send {
+  width: 100%;
+  min-height: 36px;
+}
+
+.workspace aside [role="status"]:not(:empty) {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--body);
+}
+
+@media (max-width: 1099px) {
+  .workspace > aside {
+    position: fixed;
+    left: 0;
+    width: min(320px, 90vw);
+    z-index: 12;
+  }
+
+  .veil {
+    position: fixed;
+    display: block;
+    inset: var(--bar) 0 0;
+    z-index: 11;
+    border-radius: 0;
+    cursor: default;
+  }
+
+  .veil,
+  .veil:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--soft-black) 44%, var(--wine) 12%);
+  }
+
+  .inputs input {
+    font-size: 16px;
+  }
+}

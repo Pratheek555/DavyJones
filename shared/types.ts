@@ -1,3 +1,9 @@
+export type ChatMessage = {
+  id: string;
+  author: string;
+  text: string;
+  sentAt: number;
+};
 export type Evidence = {
   id: string;
   from: string;
