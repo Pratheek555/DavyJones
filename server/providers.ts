@@ -128,7 +128,7 @@ const jokes: string[] = [];
 export async function prepare(input: Episode) {
   const e = structuredClone(input);
   if (!env.OPENAI_API_KEY || Date.now() >= until) return e;
-  if (env.WRITER_ENABLED === "true")
+  if (env.WRITER_ENABLED === "true" && !e.editorial)
     for (let i = 0; i < 2; i++) {
       try {
         spend();
@@ -178,14 +178,16 @@ export async function prepare(input: Episode) {
     let start = 0;
     for (const c of e.cues) {
       c.startMs = start;
-      try {
-        const pcm = await speak(
-          c.text,
-          c.speaker === "skeptic" ? "coral" : "cedar",
-        );
-        c.audioUrl = wav(pcm);
-        c.durationMs = Math.ceil(pcm.length / 48) + 650;
-      } catch {}
+      if (c.speaker !== "none") {
+        try {
+          const pcm = await speak(
+            c.text,
+            c.speaker === "skeptic" ? "coral" : "cedar",
+          );
+          c.audioUrl = wav(pcm);
+          c.durationMs = Math.ceil(pcm.length / 48) + 650;
+        } catch {}
+      }
       start += c.durationMs;
     }
   }

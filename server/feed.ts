@@ -53,6 +53,32 @@ export class EditFeed {
     this.controller.abort();
   }
 
+  async poll() {
+    if (!this.enabled || this.controller.signal.aborted) return;
+    try {
+      const data = await this.wiki.json<{
+        query?: { recentchanges: RawChange[] };
+      }>(
+        {
+          action: "query",
+          list: "recentchanges",
+          rcnamespace: "0",
+          rctype: "edit",
+          rcshow: "!bot",
+          rcprop: "title|timestamp|flags",
+          rclimit: "25",
+        },
+        Date.now() + 8000,
+        () => {},
+      );
+      for (const edit of data.query?.recentchanges.slice().reverse() ?? [])
+        this.ingest({ ...edit, bot: edit.bot ?? false });
+      this.status = "polling";
+    } catch {
+      this.status = "unavailable";
+    }
+  }
+
   private async run() {
     const signal = this.controller.signal;
     while (!signal.aborted) {
@@ -62,28 +88,7 @@ export class EditFeed {
         if (signal.aborted) break;
       }
       for (let retry = 0; retry < 3 && !signal.aborted; retry++) {
-        try {
-          const data = await this.wiki.json<{
-            query?: { recentchanges: RawChange[] };
-          }>(
-            {
-              action: "query",
-              list: "recentchanges",
-              rcnamespace: "0",
-              rctype: "edit",
-              rcshow: "!bot",
-              rcprop: "title|timestamp|flags",
-              rclimit: "25",
-            },
-            Date.now() + 8000,
-            () => {},
-          );
-          for (const edit of data.query?.recentchanges.slice().reverse() ?? [])
-            this.ingest({ ...edit, bot: edit.bot ?? false });
-          this.status = "polling";
-        } catch {
-          this.status = "unavailable";
-        }
+        await this.poll();
         await new Promise<void>((resolve) => {
           const finish = () => {
             clearTimeout(timer);

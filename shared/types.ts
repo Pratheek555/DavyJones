@@ -18,6 +18,12 @@ export type Cue = {
   durationMs: number;
   audioUrl?: string;
 };
+export type Editorial = {
+  score: number;
+  format: string;
+  pitches: string[];
+  reason: string;
+};
 export type Episode = {
   id: string;
   topics: [string, string];
@@ -26,6 +32,7 @@ export type Episode = {
   cues: Cue[];
   origin: "sample" | "researched";
   writer: "authored" | "template" | "openai";
+  editorial?: Editorial;
 };
 export type StationSnapshot = {
   sequence: number;
@@ -34,4 +41,14 @@ export type StationSnapshot = {
   state: "playing" | "held" | "standby";
   episode: Episode;
   nextCaseIds: string[];
+};
+
+export const CHAT_HISTORY_LIMIT = 50;
+export const CHAT_MESSAGE_LIMIT = 500;
+
+export type ChatMessage = {
+  id: number;
+  author: string;
+  text: string;
+  sentAt: number;
 };
