@@ -35,6 +35,21 @@ test("admin can follow, pause and filter station handoffs", async ({
     await expect(log).toContainText("Live research is off");
     const flow = page.getByRole("region", { name: "Case handoffs" });
     await expect(flow).toContainText("Station workflow");
+    const agents = page.getByRole("navigation", { name: "Filter by agent" });
+    const all = agents.getByRole("button", { name: /^All agents/ });
+    const skeptic = agents.getByRole("button", { name: /^Skeptic/ });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const desktop = await Promise.all([
+      all.boundingBox(),
+      skeptic.boundingBox(),
+    ]);
+    expect(desktop[0]!.x).toBeCloseTo(desktop[1]!.x);
+    expect(desktop[1]!.y).toBeGreaterThan(desktop[0]!.y);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(skeptic).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
     await page.getByRole("button", { name: /^Skeptic/ }).click();
     const profile = page.getByRole("region", { name: "Skeptic workspace" });
     await expect(profile).toContainText("Challenge weak scores");

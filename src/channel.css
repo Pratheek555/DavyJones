@@ -90,9 +90,9 @@ button,
 .actions,
 .brand,
 .brand a,
-header,
-nav,
-nav a,
+header:where(:not(.admin header)),
+.channel-header nav,
+.channel-header nav a,
 .info,
 .case-actions,
 .byline,
@@ -166,7 +166,7 @@ header svg,
   min-height: 100dvh;
   color: var(--body);
 }
-header {
+header:where(:not(.admin header)) {
   height: var(--bar);
   padding: 0 16px 0 8px;
   gap: 24px;
@@ -189,25 +189,25 @@ header {
 .brand a span {
   color: var(--link);
 }
-header a:hover {
+header:where(:not(.admin header)) a:hover {
   text-decoration: none;
 }
-nav {
+.channel-header nav {
   height: 100%;
   gap: 20px;
   white-space: nowrap;
 }
-nav a {
+.channel-header nav a {
   position: relative;
   height: 100%;
   font-weight: 600;
   color: var(--body);
 }
-nav a:hover,
-nav [aria-current="page"] {
+.channel-header nav a:hover,
+.channel-header nav [aria-current="page"] {
   color: var(--link);
 }
-nav [aria-current="page"]:after {
+.channel-header nav [aria-current="page"]:after {
   content: "";
   position: absolute;
   inset: auto 0 0;
@@ -530,7 +530,7 @@ nav [aria-current="page"]:after {
     flex: 1;
     margin-left: auto;
   }
-  header {
+  header:where(:not(.admin header)) {
     gap: 16px;
   }
   .brand a {
@@ -538,7 +538,7 @@ nav [aria-current="page"]:after {
   }
 }
 @media (max-width: 850px) {
-  nav a:not(.files-tab) {
+  .channel-header nav a:not(.files-tab) {
     display: none;
   }
   .archive {
@@ -572,7 +572,7 @@ nav [aria-current="page"]:after {
   :root {
     --bar: 96px;
   }
-  header {
+  header:where(:not(.admin header)) {
     flex-wrap: wrap;
     align-content: center;
     gap: 6px;
@@ -593,10 +593,10 @@ nav [aria-current="page"]:after {
     font-size: 13px;
     gap: 4px;
   }
-  header nav {
+  .channel-header nav {
     display: contents;
   }
-  header nav .files-tab {
+  .channel-header nav .files-tab {
     order: 4;
     height: 36px;
     font-size: 12px;

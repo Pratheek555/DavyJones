@@ -724,7 +724,7 @@ function App() {
   };
   return (
     <>
-      <header>
+      <header className="channel-header">
         <div className="brand">
           <button
             aria-label="Toggle sidebar"
