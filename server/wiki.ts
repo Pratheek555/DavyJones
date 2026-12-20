@@ -105,11 +105,13 @@ function paragraphLinks(html: string) {
 export class Wiki {
   readonly headers: Record<string, string>;
   constructor(
-    private readonly request: Fetch = fetch,
+    private readonly request: Fetch = (input, init) => fetch(input, init),
     private readonly cache?: Cache,
+    userAgent?: string,
   ) {
     this.headers = {
       "User-Agent":
+        userAgent ||
         process.env.WIKIMEDIA_USER_AGENT ||
         "DavyJones/1.0 (https://www.mediawiki.org/wiki/API:Etiquette; local demo)",
     };

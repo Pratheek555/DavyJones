@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage, Episode } from "../shared/types";
+import {
+  CHAT_MESSAGE_LIMIT,
+  type ChatMessage,
+  type Episode,
+} from "../shared/types";
 import {
   LayoutGrid,
   List,
@@ -111,9 +115,9 @@ export function Chat({
         }}
       >
         <input
-          aria-label="Chat message"
+          aria-label="Message"
           placeholder="Share a theory…"
-          maxLength={280}
+          maxLength={CHAT_MESSAGE_LIMIT}
           value={text}
           readOnly={busy}
           onChange={(event) => setText(event.target.value)}

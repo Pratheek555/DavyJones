@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "davy-jones",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-16",
+  "compatibility_flags": ["nodejs_compat", "enable_nodejs_sqlite_module"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/",
+      "/join",
+      "/join/",
+      "/studio",
+      "/studio/",
+      "/producer",
+      "/producer/*",
+      "/api/*",
+    ],
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "STATION", "class_name": "BroadcastStation" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BroadcastStation"] }],
+  "vars": {
+    "WIKI_LIVE": "true",
+    "WIKIMEDIA_USER_AGENT": "DavyJones/1.0 (https://github.com/Pratheek555/DavyJones)",
+  },
+  "observability": { "enabled": true, "head_sampling_rate": 0.05 },
+}

@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowDownUp,
   Volume2,
   VolumeX,
   Maximize,
@@ -15,9 +14,7 @@ import {
   Moon,
   Radio,
   Users,
-  ListOrdered,
   ArrowLeft,
-  ChevronUp,
   X,
   ExternalLink,
 } from "lucide-react";
@@ -34,19 +31,40 @@ import "./secondary.css";
 import { Art } from "./topics";
 import {
   duration,
-  post,
   useStation,
   useSound,
   type Snapshot,
+  type ViewEpisode,
 } from "./playback";
-import type { Episode, Cue } from "../shared/types";
+import {
+  SHOT_LABELS,
+  SHOT_SHORT,
+  buildBoardChain,
+  episodeDuration,
+  formatClock,
+  formatLabel,
+  getCueBeatInfo,
+  isNodeRevealed,
+  normalizeEditorial,
+  safeLabel,
+} from "./editorial";
+import { Producer } from "./Producer";
+import {
+  AudiencePage,
+  AudienceQueue,
+  InviteButton,
+  StudioInvite,
+  SuggestCase,
+} from "./Audience";
+import type { Cue } from "../shared/types";
 import { samples } from "../shared/episodes";
 import times from "../shared/times.json";
-const studio = location.pathname.replace(/\/$/, "") === "/studio",
-  producer = location.pathname.replace(/\/$/, "") === "/producer";
-const clock = (ms: number) =>
-  new Date(Math.max(0, ms)).toISOString().slice(14, 19);
-const label = (e: Episode) => e.topics.join(" × ");
+const route = location.pathname.replace(/\/$/, "");
+const studio = route === "/studio";
+const producer = route === "/producer";
+const showStudioInvite =
+  studio && new URLSearchParams(location.search).get("invite") === "1";
+const label = (e: ViewEpisode | undefined) => safeLabel(e);
 const Anchor = memo(function Anchor({ talk }: { talk: boolean }) {
   const [svg, set] = useState("");
   useEffect(() => {
@@ -65,39 +83,61 @@ const Anchor = memo(function Anchor({ talk }: { talk: boolean }) {
 });
 function Board({
   e,
-  revealed,
+  mode,
+  revealedEdgeIds,
+  activeEdgeIds,
+  cueId,
+  cutaway,
   open,
 }: {
-  e: Episode;
-  revealed: boolean;
+  e: ViewEpisode;
+  mode: "hidden" | "progressive" | "all";
+  revealedEdgeIds: Set<string>;
+  activeEdgeIds: Set<string>;
+  cueId: string;
+  cutaway?: boolean;
   open: () => void;
 }) {
-  const nodes = [e.topics[0]];
-  for (const edge of e.evidence)
-    nodes.push(edge.from === nodes.at(-1) ? edge.to : edge.from);
+  const chain = buildBoardChain(e);
+  const { nodes, edges } = chain;
+  const boardClass =
+    "papers" + (nodes.length >= 5 ? " xlong" : nodes.length > 3 ? " long" : "");
+  const hasReveal = mode !== "hidden";
   return (
-    <div className="board">
-      <div className={nodes.length > 3 ? "papers long" : "papers"}>
+    <div className={"board" + (cutaway ? " board-cutaway" : "")}>
+      <div className={boardClass}>
         {nodes.map((name, i) => {
-          const secret = !revealed && i !== 0 && i !== nodes.length - 1;
-          const edge = e.evidence.find(
-            (v) =>
-              [v.from, v.to].includes(name) &&
-              [v.from, v.to].includes(nodes[i + 1]),
-          );
+          const secret = !isNodeRevealed(i, chain, mode, revealedEdgeIds);
+          const edge = edges[i];
+          const prevEdge = edges[i - 1];
+          const edgeRevealed =
+            !!edge && (mode === "all" || revealedEdgeIds.has(edge.id));
+          const edgeActive = !!edge && activeEdgeIds.has(edge.id);
+          const nodeActive =
+            !secret &&
+            ((!!edge && activeEdgeIds.has(edge.id)) ||
+              (!!prevEdge && activeEdgeIds.has(prevEdge.id)));
+          const isIntermediate = i !== 0 && i !== nodes.length - 1;
+          const paperClass =
+            "paper" +
+            (secret ? " hidden" : isIntermediate && hasReveal ? " flip" : "") +
+            (nodeActive && mode === "progressive" ? " spotlight" : "");
           return (
-            <div className="node" key={i}>
+            <div className="node" key={`${i}-${name}`}>
               {i < nodes.length - 1 && (
                 <span
-                  className={"string " + (edge?.to === name ? "reverse" : "")}
+                  key={edgeActive ? `${cueId}-edge-${i}` : `edge-${i}`}
+                  className={
+                    "string" +
+                    (edge?.to === name ? " reverse" : "") +
+                    (edgeActive ? " active" : "") +
+                    (mode === "progressive" && !edgeRevealed
+                      ? " unrevealed"
+                      : "")
+                  }
                 />
               )}
-              <div
-                className={
-                  "paper " + (secret ? "hidden" : i === 1 ? "flip" : "")
-                }
-                key={String(secret)}
-              >
+              <div className={paperClass} key={String(secret)}>
                 <i />
                 {secret ? (
                   <strong>?</strong>
@@ -119,9 +159,9 @@ function Board({
                   </>
                 )}
               </div>
-              {revealed && edge && (
+              {edgeRevealed && edge && (
                 <button
-                  className="marker"
+                  className={"marker" + (edgeActive ? " active" : "")}
                   onClick={open}
                   aria-label={"Source " + (i + 1)}
                 >
@@ -132,10 +172,14 @@ function Board({
           );
         })}
       </div>
+      {!edges.length && !cutaway && (
+        <div className="board-empty">No verified links attached yet</div>
+      )}
     </div>
   );
 }
 function caption(c: Cue, ms: number, total: number) {
+  if (!c.text) return "";
   if (c.text.length <= 65) return c.text;
   const groups: string[] = [];
   for (const word of c.text.split(" ")) {
@@ -147,133 +191,44 @@ function caption(c: Cue, ms: number, total: number) {
       groups.push(word);
     else groups[groups.length - 1] += " " + word;
   }
-  const n = (ms / total) * c.text.length;
+  const n = (ms / Math.max(1, total)) * c.text.length;
   let len = 0;
-  return groups.find((g) => (len += g.length + 1) > n) ?? groups.at(-1);
+  return groups.find((g) => (len += g.length + 1) > n) ?? groups.at(-1) ?? "";
 }
 function Rail({ s, close }: { s: Snapshot; close: () => void }) {
-  const [a, A] = useState(""),
-    [b, B] = useState(""),
-    [notice, msg] = useState(""),
-    [busy, wait] = useState(false);
-  async function submit() {
-    wait(true);
-    try {
-      const d = await post("submit", { topics: [a, b] });
-      msg(
-        d.item?.error || "Request " + d.id.slice(0, 6) + " · " + d.item.state,
-      );
-      A("");
-      B("");
-    } catch (e) {
-      msg((e as Error).message);
-    } finally {
-      wait(false);
-    }
-  }
-  const items = s.queue
-    .filter((q) => !["archived", "playing"].includes(q.state))
-    .reverse()
-    .sort((a, b) => Number(!!a.error) - Number(!!b.error));
   return (
     <aside id="submit">
       <div className="rail-title">
         <h3>
-          <ListVideo size={18} />
-          Up next
+          <ListVideo size={18} /> Up next
         </h3>
         <button onClick={close} aria-label="Close sidebar">
           <X size={18} />
         </button>
       </div>
       <section>
-        {s.next.map((e, i) => (
-          <div className="up" key={i}>
+        {!s.next?.length && <p>Rotation standing by.</p>}
+        {(s.next ?? []).map((e, i) => (
+          <div className="up" key={e.id + "-" + i}>
             <span className="position">{String(i + 1).padStart(2, "0")}</span>
             <div>
-              <small>Case {e.id.slice(0, 6)}</small>
+              <small>
+                Case {e.id.slice(0, 6)}
+                {e.editorial?.format
+                  ? " · " + formatLabel(e.editorial.format)
+                  : ""}
+              </small>
               <b>{label(e)}</b>
             </div>
           </div>
         ))}
       </section>
-      <section>
-        <h3>
-          <ListOrdered size={17} /> Audience queue{" "}
-          <small>
-            ({items.filter((q) => !q.error && q.state !== "rejected").length})
-          </small>
-        </h3>
-        {!items.length && <p>No cases in the queue yet.</p>}
-        {items.map((q) => (
-          <div key={q.id} className="request">
-            <div>
-              {q.topics.join(" × ")}
-              <small>{q.error || q.state}</small>
-            </div>
-            <button
-              disabled={q.voted || !!q.error || q.state === "rejected"}
-              aria-label="Vote"
-              onClick={() =>
-                post("vote", { id: q.id }).catch((e) => msg(e.message))
-              }
-            >
-              <ChevronUp size={16} />
-              {q.votes}
-            </button>
-          </div>
-        ))}
-      </section>
-      <form
-        onSubmit={(ev) => {
-          ev.preventDefault();
-          void submit();
-        }}
-      >
-        <h2>
-          <Plus size={17} /> New case
-        </h2>
-        <p>Pick two Wikipedia topics for Davy to connect on air.</p>
-        <div className="inputs">
-          <label>
-            Topic A
-            <input
-              required
-              value={a}
-              onChange={(e) => A(e.target.value)}
-              placeholder="e.g. Penguin"
-            />
-          </label>
-          <button
-            type="button"
-            className="swap"
-            aria-label="Swap topics"
-            onClick={() => {
-              A(b);
-              B(a);
-            }}
-          >
-            <ArrowDownUp size={16} />
-          </button>
-          <label>
-            Topic B
-            <input
-              required
-              value={b}
-              onChange={(e) => B(e.target.value)}
-              placeholder="e.g. Volcano"
-            />
-          </label>
-        </div>
-        <button className="send" disabled={busy}>
-          {busy ? "Checking…" : "Submit a case"}
-        </button>
-        <div role="status">{notice}</div>
-      </form>
+      <AudienceQueue s={s} />
+      <SuggestCase showDeskLabel={false} />
     </aside>
   );
 }
-function Sources({ e, close }: { e: Episode; close: () => void }) {
+function Sources({ e, close }: { e: ViewEpisode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [checks, update] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -285,6 +240,7 @@ function Sources({ e, close }: { e: Episode; close: () => void }) {
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  const editorial = normalizeEditorial(e.editorial);
   return (
     <dialog ref={ref} onClose={close}>
       <div className="row">
@@ -294,13 +250,22 @@ function Sources({ e, close }: { e: Episode; close: () => void }) {
         </button>
       </div>
       <h3>{label(e)}</h3>
+      {editorial?.format && (
+        <div className="source-meta">{formatLabel(editorial.format)}</div>
+      )}
       <p>
         {e.origin === "sample"
           ? "Sample case · Historical snapshot. Check each revision below."
           : "Verified hyperlinks at the recorded revisions."}{" "}
         A link supports the path only. The theory is fictional.
       </p>
-      {e.evidence.map((x, i) => (
+      {!(e.evidence ?? []).length && (
+        <section>
+          <small>No recorded links</small>
+          <p>This case does not include verified hyperlink citations yet.</p>
+        </section>
+      )}
+      {(e.evidence ?? []).map((x, i) => (
         <section key={x.id}>
           <small>
             Link {i + 1} · {x.scope} ·{" "}
@@ -309,6 +274,7 @@ function Sources({ e, close }: { e: Episode; close: () => void }) {
           <h3>
             {x.from} → {x.to}
           </h3>
+          {x.excerpt && <p className="excerpt">{x.excerpt}</p>}
           <a href={x.sourceUrl} target="_blank" rel="noreferrer">
             Revision {x.revisionId} <ExternalLink size={15} />
           </a>
@@ -323,76 +289,17 @@ function Sources({ e, close }: { e: Episode; close: () => void }) {
     </dialog>
   );
 }
-function Producer({ s }: { s: Snapshot }) {
-  const [key, set] = useState(""),
-    [err, msg] = useState(""),
-    [health, H] = useState({});
-  useEffect(() => {
-    fetch("/api/providers")
-      .then((r) => r.json())
-      .then(H);
-  }, [s.sequence]);
-  const act = (action: string, id?: string) =>
-    post("producer", { action, id }, key)
-      .then(() => msg(""))
-      .catch((e) => msg(e.message));
-  return (
-    <main className="producer">
-      <h1>Producer desk</h1>
-      <a href="/">View channel</a>
-      <p>
-        Current · {label(s.episode)} ({s.state})
-      </p>
-      <p>Next · {s.next.map(label).join(" / ")}</p>
-      <input
-        type="password"
-        placeholder="Producer secret"
-        onChange={(e) => set(e.target.value)}
-      />
-      <div>
-        {["skip", "hold", "resume", "standby"].map((a) => (
-          <button key={a} onClick={() => act(a)}>
-            {a}
-          </button>
-        ))}
-      </div>
-      <p role="alert">{err || s.lastError}</p>
-      <pre>{JSON.stringify({ ...s.health, ...health }, null, 2)}</pre>
-      <h3>
-        Queue (
-        {
-          s.queue.filter(
-            (q) =>
-              !["archived", "failed", "rejected", "playing"].includes(q.state),
-          ).length
-        }
-        )
-      </h3>
-      {s.queue
-        .filter((q) =>
-          [
-            "proposed",
-            "researching",
-            "writing",
-            "ready",
-            "validating",
-            "synthesizing",
-          ].includes(q.state),
-        )
-        .map((q) => (
-          <div key={q.id}>
-            {q.topics.join(" × ")} · {q.state}
-            <button onClick={() => act("reject", q.id)}>Reject</button>
-          </div>
-        ))}
-    </main>
-  );
-}
 function App() {
-  const { snap: s, now, offline } = useStation();
-  const [local, replay] = useState<{ e: Episode; start: number }>(),
+  const {
+    snap: s,
+    now,
+    offline,
+    chat,
+    chatConnected,
+  } = useStation(!studio && !producer);
+  const [local, replay] = useState<{ e: ViewEpisode; start: number }>(),
     [sound, mute] = useState(false),
-    [drawer, inspect] = useState<Episode>(),
+    [drawer, inspect] = useState<ViewEpisode>(),
     [full, F] = useState(false);
   const [query, setQuery] = useState("");
   const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1100);
@@ -425,23 +332,26 @@ function App() {
     0,
     local ? now - local.start : (s?.heldMs ?? now - (s?.startedAtMs ?? now)),
   );
-  const c = e?.cues.findLast((c) => c.startMs <= elapsed);
-  const ms = elapsed - (c?.startMs ?? 0);
+  const c = e?.cues?.findLast((cue) => cue.startMs <= elapsed) ?? e?.cues?.[0];
+  const ms = Math.max(0, elapsed - (c?.startMs ?? 0));
   const playing = !!local || s?.state === "playing";
   const av = useSound(
     c,
     ms,
     sound && playing,
-    String(local?.start ?? s?.startedAtMs) + c?.id,
+    String(local?.start ?? s?.startedAtMs) + ":" + (c?.id ?? ""),
   );
   useEffect(() => {
-    if (local && elapsed >= duration(local.e)) replay(undefined);
+    if (local && episodeDuration(local.e) > 0 && elapsed >= duration(local.e)) {
+      replay(undefined);
+    }
   }, [elapsed, local]);
   useEffect(() => {
     const change = () => F(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
+  if (s && producer) return <Producer s={s} now={now} offline={offline} />;
   if (!s || !e || !c)
     return (
       <main className="loading" role="status">
@@ -450,21 +360,22 @@ function App() {
           : "Connecting to Davy Jones…"}
       </main>
     );
-  if (producer) return <Producer s={s} />;
+
   const open = () => inspect(e);
+  const beat = getCueBeatInfo(e, c);
   const board = ["board", "reveal", "verdict"].includes(c.shot);
+  const boardMode =
+    c.shot === "board" ? "hidden" : c.shot === "reveal" ? "progressive" : "all";
   const total =
     (times as Record<string, number>)[e.id + "-" + c.id] ??
     Math.max(1, c.durationMs - 650);
+  const epDuration = Math.max(1, episodeDuration(e));
   const ident = e.id === "ident";
-  const strap = {
-    studio: "Tonight’s case",
-    board: "The evidence",
-    reveal: "Link found",
-    cutaway: "Fictional theory",
-    skeptic: "The skeptic",
-    verdict: "The verdict",
-  }[c.shot];
+  const baseStrap = SHOT_LABELS[c.shot] ?? "Tonight’s case";
+  const strap =
+    beat.shotTotal > 1
+      ? `${baseStrap} · ${beat.shotIndex}/${beat.shotTotal}`
+      : baseStrap;
   const status = local
     ? "Replay"
     : offline
@@ -472,6 +383,9 @@ function App() {
       : playing
         ? "On air"
         : s.state;
+  const editorial = normalizeEditorial(e.editorial);
+  const nextEpisode = s.next?.[0];
+  const skepticActive = playing && c.speaker === "skeptic" && ms < total;
   const toggle = (
     <button onClick={() => mute(!sound)}>
       {sound ? <Volume2 /> : <VolumeX />}
@@ -480,7 +394,13 @@ function App() {
   );
   const player = (
     <div className="player" ref={frame}>
-      <div className="stage" data-shot={c.shot}>
+      <div
+        className="stage"
+        data-shot={c.shot}
+        data-cue={c.id}
+        data-beat={beat.shotIndex}
+        data-beats={beat.shotTotal}
+      >
         {!ident && (
           <>
             <Anchor talk={playing && c.speaker === "host" && ms < total} />
@@ -501,13 +421,72 @@ function App() {
               }}
             />
             <audio muted ref={av.remote} />
-            {board && <Board e={e} revealed={c.shot !== "board"} open={open} />}
+            {board && (
+              <Board
+                e={e}
+                mode={boardMode}
+                revealedEdgeIds={beat.revealedEdgeIds}
+                activeEdgeIds={beat.activeEdgeIds}
+                cueId={c.id}
+                open={open}
+              />
+            )}
+            {c.shot === "cutaway" &&
+              (e.origin !== "sample" || beat.shotTotal > 1) && (
+                <div
+                  className={
+                    "cutaway-stage" +
+                    (beat.shotIndex % 2 === 0 ? " alt-angle" : "")
+                  }
+                  key={c.id}
+                  data-beat={beat.shotIndex}
+                >
+                  <Board
+                    e={e}
+                    mode="all"
+                    revealedEdgeIds={beat.revealedEdgeIds}
+                    activeEdgeIds={beat.activeEdgeIds}
+                    cueId={c.id}
+                    cutaway
+                    open={open}
+                  />
+                  {beat.shotTotal > 1 && (
+                    <div className="beat-stamp">
+                      Reconstruction {beat.shotIndex}/{beat.shotTotal}
+                    </div>
+                  )}
+                </div>
+              )}
             {c.shot === "skeptic" && (
-              <div className="skeptic">
-                Skeptic · Line 02
-                <div>
+              <div
+                className={
+                  "skeptic" +
+                  (beat.shotIndex > 1 ? " follow-up" : "") +
+                  (skepticActive ? " live" : " idle")
+                }
+                key={c.id}
+                data-beat={beat.shotIndex}
+              >
+                <div className="skeptic-head">
+                  <span className="skeptic-dot" />
+                  <b>Skeptic · Line 0{Math.min(9, 1 + beat.shotIndex)}</b>
+                  {beat.shotTotal > 1 && (
+                    <em>
+                      {beat.shotIndex}/{beat.shotTotal}
+                    </em>
+                  )}
+                </div>
+                <div className="skeptic-wave">
                   {Array.from({ length: 24 }, (_, i) => (
-                    <i key={i} style={{ animationDelay: -i * 0.31 + "s" }} />
+                    <i
+                      key={i}
+                      style={{
+                        animationDelay: -i * 0.31 + "s",
+                        height: skepticActive
+                          ? undefined
+                          : 18 + ((i * 19) % 28) + "%",
+                      }}
+                    />
                   ))}
                 </div>
               </div>
@@ -520,10 +499,11 @@ function App() {
             <i />
             {status === "On air" ? "LIVE" : status}
           </span>
-          <b>Case {e.id.slice(0, 6)}</b>
+          <b>Case {(e.id ?? "").slice(0, 6)}</b>
         </div>
         <div className="disclosure">Fiction • AI satire</div>
-        <div className="strap" key={c.shot}>
+        {showStudioInvite && <StudioInvite origin={s.audienceOrigin} />}
+        <div className="strap" key={c.id}>
           <span>{ident ? "Standby" : strap}</span>
           <strong>{label(e)}</strong>
         </div>
@@ -538,11 +518,15 @@ function App() {
               : e.origin === "sample"
                 ? "Sample case"
                 : "Wikipedia research"}{" "}
-            <em>◆</em> AI voice <em>◆</em> Up next &nbsp; {label(s.next[0])}{" "}
-            <em>◆</em>{" "}
-            {s.health.wikipedia === "disabled"
+            <em>◆</em> AI voice <em>◆</em>{" "}
+            {nextEpisode ? (
+              <>
+                Up next &nbsp; {label(nextEpisode)} <em>◆</em>{" "}
+              </>
+            ) : null}
+            {!s.health?.wikipedia || s.health.wikipedia === "disabled"
               ? "Offline edition"
-              : "Wikipedia · " + s.health.feed}
+              : "Wikipedia · " + (s.health.feed ?? "unknown")}
           </div>
         </div>
       </div>
@@ -564,15 +548,33 @@ function App() {
         <div className="controls">
           {toggle}
           <span>
-            {av.warning || clock(elapsed) + " / " + clock(duration(e))}
+            {av.warning ||
+              formatClock(elapsed) + " / " + formatClock(epDuration)}
           </span>
           <div className="track">
             <div
               style={{
-                width: Math.min(100, (elapsed / duration(e)) * 100) + "%",
+                width: Math.min(100, (elapsed / epDuration) * 100) + "%",
               }}
             />
+            {e.cues.length > 1 &&
+              e.cues.slice(1).map((cue) => (
+                <i
+                  key={cue.id}
+                  className="cue-tick"
+                  title={SHOT_SHORT[cue.shot]}
+                  style={{
+                    left:
+                      Math.min(99.5, (cue.startMs / epDuration) * 100) + "%",
+                  }}
+                />
+              ))}
           </div>
+          {!ident && e.cues.length > 1 && (
+            <span className="beat-readout">
+              {beat.cueIndex + 1}/{beat.totalCues}
+            </span>
+          )}
           <button
             aria-label="Fullscreen"
             onClick={() =>
@@ -662,6 +664,7 @@ function App() {
           </button>
         </form>
         <div className="actions">
+          <InviteButton origin={s.audienceOrigin} />
           <button
             aria-label={light ? "Use dark theme" : "Use light theme"}
             onClick={() => setLight(!light)}
@@ -687,8 +690,8 @@ function App() {
           <div className="hero" id="live">
             {player}
             <Chat
-              messages={s.chat}
-              offline={offline}
+              messages={chat}
+              offline={!chatConnected}
               viewers={s.viewerCount}
               episode={s.episode}
             />
@@ -701,6 +704,9 @@ function App() {
                 <span>Case {e.id.slice(0, 6)}</span>
                 <span>
                   {e.origin === "sample" ? "Sample case" : "Wikipedia research"}
+                  {editorial?.format
+                    ? " · " + formatLabel(editorial.format)
+                    : ""}
                 </span>
               </div>
             </div>
@@ -719,7 +725,7 @@ function App() {
               )}
               <button onClick={open}>
                 <BookOpen size={16} />
-                Sources ({e.evidence.length})
+                Sources ({e.evidence?.length ?? 0})
               </button>
             </div>
           </div>
@@ -739,4 +745,6 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  route === "/join" ? <AudiencePage /> : <App />,
+);

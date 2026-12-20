@@ -1,21 +1,12 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import type { ChatMessage } from "../shared/types.js";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import express, {
   type NextFunction,
   type Request,
   type Response,
 } from "express";
-import { z } from "zod";
+import { CHAT_MESSAGE_LIMIT, type ChatMessage } from "../shared/types.js";
 import { Station, StationError } from "./station.js";
-
-const submitSchema = z.object({
-  topics: z.tuple([z.string().max(150), z.string().max(150)]),
-});
-const voteSchema = z.object({ id: z.string().uuid() });
-const producerSchema = z.object({
-  action: z.enum(["skip", "hold", "resume", "reject", "standby", "cut"]),
-  id: z.string().uuid().optional(),
-});
+import { chatSchema, producerSchema, stationSession, submitSchema, voteSchema } from "./station-input.js";
 
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -46,6 +37,7 @@ export function mountStation(
   app: express.Express,
   station: Station,
   secret?: string,
+  audienceOrigin?: string,
 ) {
   app.get("/producer", (req, res, next) => {
     if (producerAllowed(req)) return next();
@@ -71,9 +63,7 @@ export function mountStation(
   });
 
   function session(req: Request, res: Response) {
-    const cookie = req
-      .get("cookie")
-      ?.match(/(?:^|;\s*)davyjones_session=([a-f\d-]{36})(?:;|$)/i)?.[1];
+    const cookie = stationSession(req.get("cookie"));
     if (cookie) return cookie;
     const id = randomUUID();
     res.cookie("davyjones_session", id, {
@@ -85,28 +75,18 @@ export function mountStation(
     return id;
   }
 
-  const chat: ChatMessage[] = [];
-  const viewers = new Map<() => void, string>();
-  const snapshotFor = (id: string) => ({
+  const viewers = new Map<Response, string>();
+  const snapshot = (id: string) => ({
     ...station.snapshot(id),
-    chat,
+    audienceOrigin,
     viewerCount: new Set(viewers.values()).size,
   });
-  api.get("/station", (req, res) => res.json(snapshotFor(session(req, res))));
-  api.post("/chat", (req, res) => {
-    const message = z.string().trim().min(1).max(280).safeParse(req.body?.text);
-    if (!message.success)
-      throw new StationError(400, "Enter 1–280 characters.");
-    const author =
-      "Viewer " +
-      createHash("sha256").update(session(req, res)).digest("hex").slice(0, 6);
-    const sentAt = Date.now();
-    if (chat.some((m) => m.author === author && sentAt - m.sentAt < 1000))
-      throw new StationError(429, "Wait a second before sending again.");
-    chat.push({ id: randomUUID(), author, text: message.data, sentAt });
-    if (chat.length > 50) chat.shift();
-    for (const send of viewers.keys()) send();
-    res.status(201).json({ ok: true });
+
+  api.get("/station", (req, res) => {
+    res.json({
+      ...snapshot(session(req, res)),
+      chat: req.query.chat === "1" ? station.chatHistory() : undefined,
+    });
   });
   api.get("/health", (_req, res) => res.json(station.health()));
   api.get("/history", (_req, res) =>
@@ -134,31 +114,62 @@ export function mountStation(
       "X-Accel-Buffering": "no",
     });
     res.flushHeaders();
+    const includeChat = req.query.chat === "1";
     let waiting = false;
-    const send = () => {
+    let stationPending = false;
+    let chatPending = includeChat;
+    const flush = () => {
       if (res.destroyed || waiting) return;
-      const snapshot = snapshotFor(id);
-      waiting = !res.write(
-        `id: ${snapshot.sequence}\ndata: ${JSON.stringify(snapshot)}\n\n`,
-      );
+      let events = "";
+      if (stationPending) {
+        const current = snapshot(id);
+        events += `id: ${current.sequence}\ndata: ${JSON.stringify(current)}\n\n`;
+        stationPending = false;
+      }
+      if (chatPending) {
+        events += `event: chat-history\ndata: ${JSON.stringify(station.chatHistory())}\n\n`;
+        chatPending = false;
+      }
+      if (events) waiting = !res.write(events);
+    };
+    const send = () => {
+      stationPending = true;
+      flush();
+    };
+    const sendChat = (message: ChatMessage) => {
+      if (res.destroyed) return;
+      if (waiting) {
+        chatPending = true;
+        return;
+      }
+      waiting = !res.write(`event: chat-message\ndata: ${JSON.stringify(message)}\n\n`);
     };
     res.on("drain", () => {
       waiting = false;
-      send();
+      flush();
     });
     const unsubscribe = station.subscribe(send);
-    if (req.query.channel === "1") viewers.set(send, id);
+    if (req.query.channel === "1") viewers.set(res, id);
+    const unsubscribeChat = includeChat ? station.subscribeChat(sendChat) : undefined;
     const timer = setInterval(send, 5000);
     apiEventCount++;
     res.once("close", () => {
       apiEventCount--;
-      viewers.delete(send);
+      viewers.delete(res);
       clearInterval(timer);
       unsubscribe();
+      unsubscribeChat?.();
     });
     send();
   });
   let apiEventCount = 0;
+
+  api.post("/chat", (req, res) => {
+    const body = chatSchema.safeParse(req.body);
+    if (!body.success)
+      throw new StationError(400, `Enter a message of 1–${CHAT_MESSAGE_LIMIT} characters.`);
+    res.status(201).json(station.addChatMessage(session(req, res), body.data.text));
+  });
 
   api.post("/submit", (req, res) => {
     const body = submitSchema.safeParse(req.body);
@@ -170,7 +181,7 @@ export function mountStation(
     const id = session(req, res);
     const item = station.submit(
       body.data.topics,
-      req.socket.remoteAddress ?? "unknown",
+      req.ip ?? "unknown",
       id,
     );
     res.status(202).json({ ...item, item });
@@ -186,7 +197,7 @@ export function mountStation(
     if (!producerAllowed(req, secret))
       throw new StationError(401, "Producer authorization required.");
     const body = producerSchema.safeParse(req.body);
-    if (!body.success || (body.data.action === "reject" && !body.data.id))
+    if (!body.success)
       throw new StationError(
         400,
         "Provide a valid producer action and item ID for rejection.",
