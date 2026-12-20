@@ -1,0 +1,95 @@
+dialog {
+  position: fixed;
+  inset: 0;
+  width: min(420px, 100%);
+  height: 100dvh;
+  max-width: none;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  border: 0;
+  padding: 0 18px max(20px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  color: var(--ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+dialog::backdrop {
+  background: color-mix(in srgb, var(--soft-black) 48%, var(--wine) 14%);
+}
+
+dialog > .row {
+  position: sticky;
+  top: 0;
+  margin: 0 -18px 16px;
+  padding: 10px 14px 10px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+dialog h2 {
+  font-size: 20px;
+}
+
+dialog > .row button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+dialog > .row svg {
+  width: 20px;
+}
+
+dialog p {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+dialog section {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--raised);
+}
+
+dialog section small {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+dialog section a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  min-height: 32px;
+  font-weight: 600;
+}
+
+dialog section a svg {
+  flex: none;
+}
+
+dialog p:last-child {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  dialog {
+    width: 100%;
+    height: auto;
+    max-height: 90dvh;
+    margin: auto 0 0;
+    border-radius: 12px 12px 0 0;
+  }
+}

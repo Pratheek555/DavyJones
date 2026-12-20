@@ -5,24 +5,32 @@ import {
   VolumeX,
   Maximize,
   Minimize,
+  ListVideo,
+  Plus,
   BookOpen,
-  Clock3,
+  Search,
+  PanelLeft,
+  Sun,
+  Moon,
   Radio,
-  RotateCcw,
+  Users,
+  ArrowLeft,
   X,
-  FolderOpen,
   ExternalLink,
 } from "lucide-react";
-import "@fontsource/barlow-condensed/latin-700.css";
-import "@fontsource/barlow-condensed/latin-800.css";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/ibm-plex-mono/latin-500.css";
+import "@fontsource-variable/inter";
 import "./style.css";
+import "./channel.css";
+import { Chat, Archive } from "./community";
+import "./player.css";
+import "./rail.css";
+import "./secondary.css";
 import { Art } from "./topics";
 import {
   duration,
-  post,
   useStation,
   useSound,
   type Snapshot,
@@ -41,14 +49,21 @@ import {
   safeLabel,
 } from "./editorial";
 import { Producer } from "./Producer";
-import { AudiencePage, AudienceQueue, ChatPanel, InviteButton, StudioInvite, SuggestCase, StationBrand } from "./Audience";
-import type { ChatMessage, Cue } from "../shared/types";
+import {
+  AudiencePage,
+  AudienceQueue,
+  InviteButton,
+  StudioInvite,
+  SuggestCase,
+} from "./Audience";
+import type { Cue } from "../shared/types";
 import { samples } from "../shared/episodes";
 import times from "../shared/times.json";
 const route = location.pathname.replace(/\/$/, "");
 const studio = route === "/studio";
 const producer = route === "/producer";
-const showStudioInvite = studio && new URLSearchParams(location.search).get("invite") === "1";
+const showStudioInvite =
+  studio && new URLSearchParams(location.search).get("invite") === "1";
 const label = (e: ViewEpisode | undefined) => safeLabel(e);
 const Anchor = memo(function Anchor({ talk }: { talk: boolean }) {
   const [svg, set] = useState("");
@@ -105,11 +120,7 @@ function Board({
           const isIntermediate = i !== 0 && i !== nodes.length - 1;
           const paperClass =
             "paper" +
-            (secret
-              ? " hidden"
-              : isIntermediate && hasReveal
-                ? " flip"
-                : "") +
+            (secret ? " hidden" : isIntermediate && hasReveal ? " flip" : "") +
             (nodeActive && mode === "progressive" ? " spotlight" : "");
           return (
             <div className="node" key={`${i}-${name}`}>
@@ -184,41 +195,36 @@ function caption(c: Cue, ms: number, total: number) {
   let len = 0;
   return groups.find((g) => (len += g.length + 1) > n) ?? groups.at(-1) ?? "";
 }
-function Rail({
-  s,
-  chat,
-  chatConnected,
-}: {
-  s: Snapshot;
-  chat?: ChatMessage[];
-  chatConnected: boolean;
-}) {
+function Rail({ s, close }: { s: Snapshot; close: () => void }) {
   return (
-    <aside>
-      <SuggestCase />
+    <aside id="submit">
+      <div className="rail-title">
+        <h3>
+          <ListVideo size={18} /> Up next
+        </h3>
+        <button onClick={close} aria-label="Close sidebar">
+          <X size={18} />
+        </button>
+      </div>
       <section>
-        <div className="row">
-          <h3>Up next</h3>
-          <Clock3 size={17} />
-        </div>
         {!s.next?.length && <p>Rotation standing by.</p>}
         {(s.next ?? []).map((e, i) => (
           <div className="up" key={e.id + "-" + i}>
-            <div className="thumb">
-              <Art name={e.topics?.[0] ?? ""} />
-            </div>
+            <span className="position">{String(i + 1).padStart(2, "0")}</span>
             <div>
               <small>
-                Case {(e.id ?? "").slice(0, 6) || "—"}
-                {e.editorial?.format ? " · " + formatLabel(e.editorial.format) : ""}
+                Case {e.id.slice(0, 6)}
+                {e.editorial?.format
+                  ? " · " + formatLabel(e.editorial.format)
+                  : ""}
               </small>
               <b>{label(e)}</b>
             </div>
           </div>
         ))}
       </section>
-      <ChatPanel messages={chat} connected={chatConnected} />
       <AudienceQueue s={s} />
+      <SuggestCase showDeskLabel={false} />
     </aside>
   );
 }
@@ -284,12 +290,39 @@ function Sources({ e, close }: { e: ViewEpisode; close: () => void }) {
   );
 }
 function App() {
-  const { snap: s, now, offline, chat, chatConnected } = useStation(!studio && !producer);
+  const {
+    snap: s,
+    now,
+    offline,
+    chat,
+    chatConnected,
+  } = useStation(!studio && !producer);
   const [local, replay] = useState<{ e: ViewEpisode; start: number }>(),
     [sound, mute] = useState(false),
     [drawer, inspect] = useState<ViewEpisode>(),
-    [full, F] = useState(false),
-    [cutErr, setCutErr] = useState<string>("");
+    [full, F] = useState(false);
+  const [query, setQuery] = useState("");
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1100);
+  const [light, setLight] = useState(
+    () => localStorage.getItem("channel-theme") === "light",
+  );
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    localStorage.setItem("channel-theme", light ? "light" : "dark");
+  }, [light]);
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 1100px)");
+    const resize = () => setRailOpen(wide.matches);
+    const dismiss = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !wide.matches) setRailOpen(false);
+    };
+    wide.addEventListener("change", resize);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      wide.removeEventListener("change", resize);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, []);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (s?.state === "standby") replay(undefined);
@@ -299,8 +332,7 @@ function App() {
     0,
     local ? now - local.start : (s?.heldMs ?? now - (s?.startedAtMs ?? now)),
   );
-  const c =
-    e?.cues?.findLast((cue) => cue.startMs <= elapsed) ?? e?.cues?.[0];
+  const c = e?.cues?.findLast((cue) => cue.startMs <= elapsed) ?? e?.cues?.[0];
   const ms = Math.max(0, elapsed - (c?.startMs ?? 0));
   const playing = !!local || s?.state === "playing";
   const av = useSound(
@@ -319,21 +351,21 @@ function App() {
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
-  useEffect(() => {
-    setCutErr("");
-  }, [e?.id, c?.id]);
-  if (!s) return <main className="connecting">Connecting to Davy Jones…</main>;
-  if (producer) return <Producer s={s} now={now} offline={offline} />;
-  if (!e || !c) return <main className="connecting">Connecting to Davy Jones…</main>;
+  if (s && producer) return <Producer s={s} now={now} offline={offline} />;
+  if (!s || !e || !c)
+    return (
+      <main className="loading" role="status">
+        {offline
+          ? "Connection lost. Reconnecting…"
+          : "Connecting to Davy Jones…"}
+      </main>
+    );
+
   const open = () => inspect(e);
   const beat = getCueBeatInfo(e, c);
   const board = ["board", "reveal", "verdict"].includes(c.shot);
   const boardMode =
-    c.shot === "board"
-      ? "hidden"
-      : c.shot === "reveal"
-        ? "progressive"
-        : "all";
+    c.shot === "board" ? "hidden" : c.shot === "reveal" ? "progressive" : "all";
   const total =
     (times as Record<string, number>)[e.id + "-" + c.id] ??
     Math.max(1, c.durationMs - 650);
@@ -341,7 +373,9 @@ function App() {
   const ident = e.id === "ident";
   const baseStrap = SHOT_LABELS[c.shot] ?? "Tonight’s case";
   const strap =
-    beat.shotTotal > 1 ? `${baseStrap} · ${beat.shotIndex}/${beat.shotTotal}` : baseStrap;
+    beat.shotTotal > 1
+      ? `${baseStrap} · ${beat.shotIndex}/${beat.shotTotal}`
+      : baseStrap;
   const status = local
     ? "Replay"
     : offline
@@ -352,8 +386,6 @@ function App() {
   const editorial = normalizeEditorial(e.editorial);
   const nextEpisode = s.next?.[0];
   const skepticActive = playing && c.speaker === "skeptic" && ms < total;
-  const useCutImg =
-    c.shot === "cutaway" && e.origin === "sample" && cutErr !== `${e.id}:${c.id}`;
   const toggle = (
     <button onClick={() => mute(!sound)}>
       {sound ? <Volume2 /> : <VolumeX />}
@@ -399,23 +431,16 @@ function App() {
                 open={open}
               />
             )}
-            {c.shot === "cutaway" && (
-              <div
-                className={
-                  "cutaway-stage" +
-                  (beat.shotIndex % 2 === 0 ? " alt-angle" : "")
-                }
-                key={c.id}
-                data-beat={beat.shotIndex}
-              >
-                {useCutImg ? (
-                  <img
-                    className="cut"
-                    src={"/cases/" + e.id + ".svg"}
-                    alt="Fictional reconstruction"
-                    onError={() => setCutErr(`${e.id}:${c.id}`)}
-                  />
-                ) : (
+            {c.shot === "cutaway" &&
+              (e.origin !== "sample" || beat.shotTotal > 1) && (
+                <div
+                  className={
+                    "cutaway-stage" +
+                    (beat.shotIndex % 2 === 0 ? " alt-angle" : "")
+                  }
+                  key={c.id}
+                  data-beat={beat.shotIndex}
+                >
                   <Board
                     e={e}
                     mode="all"
@@ -425,14 +450,13 @@ function App() {
                     cutaway
                     open={open}
                   />
-                )}
-                {beat.shotTotal > 1 && (
-                  <div className="beat-stamp">
-                    Reconstruction {beat.shotIndex}/{beat.shotTotal}
-                  </div>
-                )}
-              </div>
-            )}
+                  {beat.shotTotal > 1 && (
+                    <div className="beat-stamp">
+                      Reconstruction {beat.shotIndex}/{beat.shotTotal}
+                    </div>
+                  )}
+                </div>
+              )}
             {c.shot === "skeptic" && (
               <div
                 className={
@@ -445,9 +469,7 @@ function App() {
               >
                 <div className="skeptic-head">
                   <span className="skeptic-dot" />
-                  <b>
-                    Skeptic · Line 0{Math.min(9, 1 + beat.shotIndex)}
-                  </b>
+                  <b>Skeptic · Line 0{Math.min(9, 1 + beat.shotIndex)}</b>
                   {beat.shotTotal > 1 && (
                     <em>
                       {beat.shotIndex}/{beat.shotTotal}
@@ -472,10 +494,10 @@ function App() {
           </>
         )}
         {ident && <div className="ident">DAVY JONES</div>}
-        <div className="bug">
+        <div className="bug" data-live={status === "On air"}>
           <span>
             <i />
-            {status}
+            {status === "On air" ? "LIVE" : status}
           </span>
           <b>Case {(e.id ?? "").slice(0, 6)}</b>
         </div>
@@ -526,7 +548,8 @@ function App() {
         <div className="controls">
           {toggle}
           <span>
-            {av.warning || formatClock(elapsed) + " / " + formatClock(epDuration)}
+            {av.warning ||
+              formatClock(elapsed) + " / " + formatClock(epDuration)}
           </span>
           <div className="track">
             <div
@@ -541,7 +564,8 @@ function App() {
                   className="cue-tick"
                   title={SHOT_SHORT[cue.shot]}
                   style={{
-                    left: Math.min(99.5, (cue.startMs / epDuration) * 100) + "%",
+                    left:
+                      Math.min(99.5, (cue.startMs / epDuration) * 100) + "%",
                   }}
                 />
               ))}
@@ -572,64 +596,155 @@ function App() {
         {drawer && <Sources e={drawer} close={() => inspect(undefined)} />}
       </div>
     );
+  const cases = [
+    ...s.history,
+    ...samples.filter(
+      (sample) => !s.history.some((item) => item.id === sample.id),
+    ),
+  ];
+  const search = query.trim().toLowerCase();
+  const results = cases.filter((item) =>
+    [
+      item.headline,
+      ...item.topics,
+      item.id,
+      ...item.cues.map((cue) => cue.text),
+    ].some((field) => field.toLowerCase().includes(search)),
+  );
+  const showLive = () => {
+    replay(undefined);
+    window.scrollTo(0, 0);
+  };
+  const newCase = () => {
+    setRailOpen(true);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>("#submit input")?.focus(),
+    );
+  };
   return (
     <>
       <header>
-        <div className="wrap row">
-          <StationBrand />
-          <div className="audience-header-actions">
-            <div className="station">
-              <Radio size={19} /> {status}{" "}
-              <time>{new Date(now).toLocaleTimeString("en-GB")}</time>
-            </div>
-            <InviteButton origin={s.audienceOrigin} />
-          </div>
+        <div className="brand">
+          <button
+            aria-label="Toggle sidebar"
+            aria-controls="submit"
+            aria-expanded={railOpen}
+            onClick={() => setRailOpen(!railOpen)}
+          >
+            <PanelLeft size={20} />
+          </button>
+          <a href="#live" onClick={showLive}>
+            Davy <span>Jones</span>
+          </a>
+        </div>
+        <nav>
+          <a className="live-tab" href="#live" onClick={showLive}>
+            <Radio size={17} />
+            Live
+          </a>
+          <a href="#replays">Replays</a>
+        </nav>
+        <form
+          className="search"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            document.getElementById("replays")?.scrollIntoView();
+          }}
+        >
+          <input
+            type="search"
+            aria-label="Search cases"
+            value={query}
+            placeholder="Search cases"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <button aria-label="Search">
+            <Search size={18} />
+          </button>
+        </form>
+        <div className="actions">
+          <InviteButton origin={s.audienceOrigin} />
+          <button
+            aria-label={light ? "Use dark theme" : "Use light theme"}
+            onClick={() => setLight(!light)}
+          >
+            {light ? <Moon size={19} /> : <Sun size={19} />}
+          </button>
+          <button className="primary" onClick={newCase}>
+            <Plus size={17} />
+            New case
+          </button>
         </div>
       </header>
-      <main className="wrap layout">
-        <div>
-          {player}
-          <div className="info row">
-            <div>
-              <small>
-                {local ? "Playing locally" : "Now investigating"} ·{" "}
-                {e.origin === "sample" ? "Sample case" : "Researched case"}
-                {editorial?.format ? " · " + formatLabel(editorial.format) : ""}
-              </small>
-              <h1>{label(e)}</h1>
-            </div>
-            {local && (
-              <button onClick={() => replay(undefined)}>Return to live</button>
-            )}
-            <button onClick={open}>
-              <BookOpen size={18} /> Sources ({(e.evidence ?? []).length})
-            </button>
+      <div className="workspace" data-open={railOpen}>
+        {railOpen && (
+          <button
+            className="veil"
+            aria-label="Dismiss sidebar"
+            onClick={() => setRailOpen(false)}
+          />
+        )}
+        <Rail s={s} close={() => setRailOpen(false)} />
+        <main className="channel">
+          <div className="hero" id="live">
+            {player}
+            <Chat
+              messages={chat}
+              offline={!chatConnected}
+              viewers={s.viewerCount}
+              episode={s.episode}
+            />
           </div>
-          <section className="recent">
-            <h3>
-              <FolderOpen size={20} />
-              {(s.history ?? []).length ? "Recent cases" : "Sample cases"}
-            </h3>
-            <div className="archive">
-              {((s.history ?? []).length ? s.history : samples)
-                .slice(0, 6)
-                .map((v) => (
-                  <button
-                    disabled={ident}
-                    key={v.id}
-                    onClick={() => replay({ e: v, start: now })}
-                  >
-                    <RotateCcw size={16} />
-                    {label(v)}
-                  </button>
-                ))}
+          <div className="info">
+            <div className="about">
+              <h1>{label(e)}</h1>
+              <div className="byline">
+                <b>Davy Jones</b>
+                <span>Case {e.id.slice(0, 6)}</span>
+                <span>
+                  {e.origin === "sample" ? "Sample case" : "Wikipedia research"}
+                  {editorial?.format
+                    ? " · " + formatLabel(editorial.format)
+                    : ""}
+                </span>
+              </div>
             </div>
-          </section>
-        </div>
-        <Rail s={s} chat={chat} chatConnected={chatConnected} />
-      </main>
+            <div className="case-actions">
+              {!offline && s.viewerCount !== undefined && (
+                <span className="audience">
+                  <Users size={16} />
+                  {s.viewerCount} {s.viewerCount === 1 ? "viewer" : "viewers"}
+                </span>
+              )}
+              {local && (
+                <button className="primary" onClick={showLive}>
+                  <ArrowLeft size={16} />
+                  Return to live
+                </button>
+              )}
+              <button onClick={open}>
+                <BookOpen size={16} />
+                Sources ({e.evidence?.length ?? 0})
+              </button>
+            </div>
+          </div>
+          <Archive
+            cases={results}
+            query={query.trim()}
+            clear={() => setQuery("")}
+            disabled={ident}
+            play={(episode) => {
+              replay({ e: episode, start: now });
+              window.scrollTo(0, 0);
+            }}
+          />
+        </main>
+      </div>
       {drawer && <Sources e={drawer} close={() => inspect(undefined)} />}
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(route === "/join" ? <AudiencePage /> : <App />);
+createRoot(document.getElementById("root")!).render(
+  route === "/join" ? <AudiencePage /> : <App />,
+);

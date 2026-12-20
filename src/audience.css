@@ -1,59 +1,55 @@
-.audience-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
 .invite-button,
-.audience-watch {
+.audience-watch,
+.invite-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 8px 10px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.invite-button {
+  background: var(--raised);
   white-space: nowrap;
+}
+
+.invite-button:hover:not(:disabled) {
+  color: var(--link);
+  background: var(--active);
 }
 
 .invite-dialog {
   margin: auto;
-  width: min(420px, 92vw);
+  width: min(390px, 94vw);
   height: auto;
   max-height: calc(100dvh - 32px);
   border-radius: 8px;
-  border-top: 4px solid var(--red);
-  padding: 23px;
-}
-
-.invite-dialog h2 {
-  margin: 0;
+  text-align: center;
+  white-space: normal;
 }
 
 .invite-code {
   display: block;
   width: min(224px, 100%);
   height: auto;
-  margin: 0 auto 16px;
+  margin: 16px auto;
   border-radius: 4px;
 }
 
 .invite-url {
   display: block;
+  margin-top: 12px;
   overflow-wrap: anywhere;
   font: 500 12px var(--mono);
 }
 
 .invite-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   margin-top: 16px;
-  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 9000px;
+  color: var(--soft-black);
+  background: var(--accent);
 }
 
 .studio-invite {
@@ -66,9 +62,8 @@
   overflow: hidden;
   border-radius: 0.35cqw;
   background: #fff;
-  color: var(--ink);
+  color: var(--soft-black);
   text-align: center;
-  box-shadow: 0 0.25cqw 0.8cqw #0005;
 }
 
 .studio-invite img {
@@ -84,31 +79,120 @@
   letter-spacing: 0.06em;
 }
 
-.audience-chat {
-  min-width: 0;
+.audience-header {
+  height: 56px;
+  padding: 0 var(--gutter);
 }
 
-.audience-chat h3 {
-  margin: 0;
+.audience-header > .row {
+  width: 100%;
 }
 
-.chat-connection[role="status"]:not(:empty) {
-  margin: 0;
-  font-size: 10px;
+.audience-page {
+  width: min(100%, 600px);
+  margin: auto;
+  padding: 18px var(--gutter) max(16px, env(safe-area-inset-bottom));
 }
 
+.audience-page h1 {
+  font-size: 22px;
+  margin-bottom: 14px;
+}
+
+.audience-switch {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 4px;
+  background: var(--surface);
+  border-radius: 9000px;
+}
+
+.audience-switch button {
+  flex: 1;
+  min-height: 38px;
+  padding-inline: 5px;
+}
+
+.audience-switch button[aria-pressed="true"] {
+  color: var(--link);
+  background: var(--active);
+}
+
+.audience-card {
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.audience-card > section,
+.audience-card > form {
+  padding: 16px;
+}
+
+.audience-card :is(h2, h3) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audience-card :is(h2, h3) svg,
+.chat-log li b,
 .chat-connection[data-connected="true"] {
-  color: #315a43;
+  color: var(--link);
+}
+
+.audience-card :is(small, time),
+.audience-card > form p,
+.audience-card > section > p {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.audience-card > form p,
+.audience-card > section > p,
+.audience-card [role="status"]:not(.chat-connection):not(:empty) {
+  margin-top: 8px;
+}
+
+.audience-card .request small {
+  display: block;
+}
+
+.audience-card .request button {
+  min-height: 38px;
+  min-width: 44px;
+}
+
+.audience-card > form + section {
+  border-top: 1px solid var(--line);
+}
+
+.audience-card .send {
+  background: var(--accent);
+  color: var(--soft-black);
+  width: 100%;
+  min-height: 40px;
+}
+
+.audience-card .send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--peach) 80%, white);
+}
+
+.audience-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+  height: calc(100dvh - 208px);
+  gap: 12px;
 }
 
 .chat-log {
-  height: clamp(150px, 28dvh, 250px);
-  overflow: auto;
+  flex: 1;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  margin-top: 13px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: #f9f6ee;
+  border-block: 1px solid var(--line);
 }
 
 .chat-log ol {
@@ -118,122 +202,61 @@
 }
 
 .chat-log li {
-  padding: 8px 10px;
-  overflow-wrap: anywhere;
-}
-
-.chat-log li + li {
-  border-top: 1px solid #e7e0d4;
+  padding: 8px 0;
 }
 
 .chat-log li > div {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  column-gap: 6px;
-  font-size: 12px;
-}
-
-.chat-log time {
-  font-size: 11px;
-  color: #67665f;
+  gap: 8px;
+  font-size: 13px;
 }
 
 .chat-log li p {
-  margin: 2px 0 0;
+  margin-top: 2px;
   color: var(--ink);
   white-space: pre-wrap;
 }
 
 .chat-empty {
-  margin: 10px;
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  color: var(--muted);
 }
 
-.chat-composer {
-  padding: 0;
-  margin-top: 10px;
+.chat-composer label {
+  color: var(--body);
+  font-size: 12px;
 }
 
 .chat-compose-row {
   display: flex;
-  align-items: stretch;
-  gap: 6px;
-  margin-top: 5px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .chat-compose-row input {
-  min-width: 0;
-  margin: 0;
+  height: 40px;
 }
 
 .chat-compose-row .send {
-  flex: 0 0 44px;
-  margin: 0;
+  flex: 0 0 40px;
   padding: 0;
 }
 
 .chat-composer [role="alert"] {
-  margin: 7px 0 0;
-  color: #a82d22;
+  margin-top: 7px;
+  color: var(--link);
 }
 
-.audience-page {
-  width: min(94%, 540px);
-  margin: 24px auto 40px;
-}
-
-.audience-page h1 {
-  margin: 0 0 14px;
-}
-
-.audience-switch {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 12px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-}
-
-.audience-switch button {
-  flex: 1;
-  min-height: 44px;
-  border-radius: 4px;
-}
-
-.audience-switch button[aria-pressed="true"] {
-  background: var(--ink);
-  color: #fff;
-}
-
-.audience-card {
-  border: 1px solid var(--line);
-  border-top: 4px solid var(--red);
-  border-radius: 6px;
-  background: #fffdf7;
-}
-
-.audience-card > section {
-  padding: 19px;
-}
-
-.audience-card > form + section {
-  border-top: 1px solid var(--line);
-}
-
-.audience-card .chat-log {
-  height: clamp(165px, 43dvh, 420px);
-}
-
-@media (max-width: 600px) {
-  .audience-header-actions {
-    gap: 8px;
-  }
-}
-
-@media (max-width: 365px) {
-  .audience-header-actions .station {
+@media (max-width: 850px) {
+  .invite-button span {
     display: none;
+  }
+  .invite-button {
+    padding: 6px;
   }
 }

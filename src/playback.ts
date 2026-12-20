@@ -42,6 +42,7 @@ export type Snapshot = Omit<StationSnapshot, "episode"> & {
   health: HealthInfo;
   lastError?: string;
   audienceOrigin?: string;
+  viewerCount?: number;
   chat?: ChatMessage[];
 };
 export const duration = (e: Episode) =>
@@ -174,7 +175,10 @@ export function useStation(includeChat = false) {
         clearInterval(tickTimer);
       };
     }
-    const stream = new EventSource(includeChat ? "/api/events?chat=1" : "/api/events");
+    const url = new URL("/api/events", location.href);
+    if (includeChat) url.searchParams.set("chat", "1");
+    if (location.pathname === "/") url.searchParams.set("channel", "1");
+    const stream = new EventSource(url);
     stream.onmessage = (m) => receive(JSON.parse(m.data));
     if (includeChat) {
       stream.addEventListener("chat-history", (event: MessageEvent<string>) => {

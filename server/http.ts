@@ -75,7 +75,12 @@ export function mountStation(
     return id;
   }
 
-  const snapshot = (id: string) => ({ ...station.snapshot(id), audienceOrigin });
+  const viewers = new Map<Response, string>();
+  const snapshot = (id: string) => ({
+    ...station.snapshot(id),
+    audienceOrigin,
+    viewerCount: new Set(viewers.values()).size,
+  });
 
   api.get("/station", (req, res) => {
     res.json({
@@ -144,11 +149,13 @@ export function mountStation(
       flush();
     });
     const unsubscribe = station.subscribe(send);
+    if (req.query.channel === "1") viewers.set(res, id);
     const unsubscribeChat = includeChat ? station.subscribeChat(sendChat) : undefined;
     const timer = setInterval(send, 5000);
     apiEventCount++;
     res.once("close", () => {
       apiEventCount--;
+      viewers.delete(res);
       clearInterval(timer);
       unsubscribe();
       unsubscribeChat?.();

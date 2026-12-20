@@ -3,7 +3,9 @@ import {
   ArrowDownUp,
   ArrowRight,
   ChevronUp,
+  ListOrdered,
   MessageCircle,
+  Plus,
   QrCode,
   Radio,
   Send,
@@ -49,8 +51,10 @@ export function SuggestCase({
           <Radio size={17} /> Audience desk
         </div>
       )}
-      <h2>Connect two things</h2>
-      <p>Suggest two Wikipedia topics for the next conspiracy case.</p>
+      <h2>
+        <Plus size={17} /> New case
+      </h2>
+      <p>Pick two Wikipedia topics for Davy to connect on air.</p>
       <div className="inputs">
         <label>
           Topic A
@@ -86,7 +90,6 @@ export function SuggestCase({
       </div>
       <button className="send" disabled={busy}>
         {busy ? "Checking…" : "Submit a case"}
-        <ArrowRight size={19} />
       </button>
       <div role="status">{notice}</div>
     </form>
@@ -102,12 +105,12 @@ export function AudienceQueue({ s }: { s: Snapshot }) {
   return (
     <section>
       <h3>
-        Audience queue{" "}
+        <ListOrdered size={17} /> Audience queue{" "}
         <small>
           ({items.filter((q) => !q.error && q.state !== "rejected").length})
         </small>
       </h3>
-      {!items.length && <p>No requests yet. Submit a pair above.</p>}
+      {!items.length && <p>No cases in the queue yet.</p>}
       {items.map((q) => (
         <div key={q.id} className="request">
           <div>
@@ -342,10 +345,12 @@ export function InviteButton({ origin }: { origin?: string }) {
     <>
       <button
         className="invite-button"
+        aria-label="Join by QR"
+        title="Join by QR"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
       >
-        <QrCode size={18} /> Join by QR
+        <QrCode size={18} /> <span>Join by QR</span>
       </button>
       {open && <InviteDialog origin={origin} onClose={() => setOpen(false)} />}
     </>
@@ -374,8 +379,10 @@ export const StudioInvite = memo(function StudioInvite({
 
 export function StationBrand() {
   return (
-    <div className="logo">
-      <img src="/pin.svg" alt="" /> DAVY <b>JONES</b>
+    <div className="brand">
+      <a href="/">
+        Davy <span>Jones</span>
+      </a>
     </div>
   );
 }
@@ -383,17 +390,21 @@ export function StationBrand() {
 export function AudiencePage() {
   const { snap, chat, chatConnected } = useStation(true);
   const [view, setView] = useState<"chat" | "suggest">("chat");
+  useEffect(() => {
+    document.documentElement.dataset.theme =
+      localStorage.getItem("channel-theme") === "light" ? "light" : "dark";
+  }, []);
   return (
     <>
-      <header>
-        <div className="wrap row">
+      <header className="audience-header">
+        <div className="row">
           <StationBrand />
           <a className="audience-watch" href="/">
             Watch live <ArrowRight size={16} />
           </a>
         </div>
       </header>
-      <main className="wrap audience-page">
+      <main className="audience-page">
         <h1>Audience desk</h1>
         <div
           className="audience-switch"
