@@ -49,6 +49,11 @@ test("phone invite, live chat and a shared case suggestion", async ({
     await mobile.getByLabel("Topic A").fill("Pizza");
     await mobile.getByLabel("Topic B").fill("Banana");
     await mobile.getByRole("button", { name: "Submit a case" }).click();
+    const highlight = desktopLog
+      .locator(".chat-highlight")
+      .filter({ hasText: "Pizza × Banana" });
+    await expect(highlight).toContainText("Est. airtime");
+    await expect(highlight).toContainText("Audience pick");
     const desktopRequest = page
       .locator(".request")
       .filter({ hasText: "Pizza × Banana" });
@@ -62,6 +67,11 @@ test("phone invite, live chat and a shared case suggestion", async ({
     ).toHaveText("1", { timeout: 2500 });
     await mobile.getByRole("button", { name: "Chat", exact: true }).click();
     await expect(mobileLog).toContainText("The desk hears you.");
+    await expect(
+      mobileLog
+        .locator(".chat-highlight")
+        .filter({ hasText: "Pizza × Banana" }),
+    ).toContainText("Est. airtime");
     expect(
       await mobile.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);

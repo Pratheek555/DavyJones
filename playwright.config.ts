@@ -14,7 +14,7 @@ export default defineConfig({
   },
   webServer: {
     command:
-      "PORT=5194 DATABASE_PATH=:memory: WIKI_LIVE=false PRODUCER_SECRET=test-key npm run dev",
+      "CREATIVE_AGENTS_ENABLED=false DEMO_OPENAI_TTS=false OPENAI_API_KEY= PORT=5194 DATABASE_PATH=:memory: WIKI_LIVE=false ADMIN_SECRET=test-admin PRODUCER_SECRET=test-key npm run dev",
     url: "http://127.0.0.1:5194/api/station",
   },
 });

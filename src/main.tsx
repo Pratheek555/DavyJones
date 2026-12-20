@@ -48,6 +48,7 @@ import {
   normalizeEditorial,
   safeLabel,
 } from "./editorial";
+import { Admin } from "./Admin";
 import { Producer } from "./Producer";
 import {
   AudiencePage,
@@ -64,7 +65,8 @@ const studio = route === "/studio";
 const producer = route === "/producer";
 const showStudioInvite =
   studio && new URLSearchParams(location.search).get("invite") === "1";
-const label = (e: ViewEpisode | undefined) => safeLabel(e);
+const label = (e: ViewEpisode | undefined) =>
+  e?.id === "debate" ? e.headline : safeLabel(e);
 const Anchor = memo(function Anchor({ talk }: { talk: boolean }) {
   const [svg, set] = useState("");
   useEffect(() => {
@@ -690,6 +692,7 @@ function App() {
           <div className="hero" id="live">
             {player}
             <Chat
+              station={s}
               messages={chat}
               offline={!chatConnected}
               viewers={s.viewerCount}
@@ -746,5 +749,11 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  route === "/join" ? <AudiencePage /> : <App />,
+  route === "/admin" ? (
+    <Admin />
+  ) : route === "/join" ? (
+    <AudiencePage />
+  ) : (
+    <App />
+  ),
 );

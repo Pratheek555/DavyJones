@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { samples } from "../shared/episodes.js";
 import {
   validateScript,
+  demoSpeech,
   verifiedAudio,
   prepare,
   installProviders,
@@ -85,4 +86,40 @@ test("mocked studio token, exclusive lease, invalid Responses JSON retry and req
   assert.equal(requests, 3);
   await prepare(samples[0]!);
   assert.equal(requests, 3);
+});
+
+test("demo reserves a full story, times both voices and falls back as a unit", async () => {
+  const episode = structuredClone(samples[0]!);
+  episode.cues = episode.cues.slice(0, 2);
+  episode.cues[0]!.speaker = "host";
+  episode.cues[1]!.speaker = "skeptic";
+  for (const cue of episode.cues) delete cue.audioUrl;
+  Object.assign(process.env, {
+    OPENAI_API_KEY: "fake",
+    DEMO_OPENAI_TTS: "true",
+    DEMO_TTS_REQUEST_LIMIT: "3",
+  });
+  const voices: string[] = [];
+  const render = demoSpeech(
+    async (_, voice) => {
+      voices.push(voice);
+      return Buffer.alloc(48000);
+    },
+    () => "/audio/test.wav",
+  );
+  const signal = new AbortController().signal;
+  const output = await render(episode, signal);
+  assert.equal(output?.cues[1]?.startMs, 1650);
+  assert.equal(output?.cues[1]?.audioUrl, "/audio/test.wav");
+  assert.equal(await render(episode, signal), undefined);
+  assert.deepEqual(voices, ["cedar", "marin"]);
+  const fail = demoSpeech(
+    async (_, voice) => {
+      if (voice === "marin") throw Error("Speech mismatch");
+      return Buffer.alloc(48000);
+    },
+    () => assert.fail("No partial writes"),
+  );
+  assert.equal(await fail(episode, signal), undefined);
+  assert.ok(episode.cues.every((c) => !c.audioUrl));
 });
