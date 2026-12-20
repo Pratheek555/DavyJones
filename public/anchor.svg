@@ -1,0 +1,1188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated late-night detective anchor seated at a dimly lit studio desk with a microphone, evidence folders, world map, studio monitor, and amber lamps">
+  <defs>
+    <style>
+      /* Idle breathing and subtle head motion */
+      .breath-group {
+        transform-box: fill-box;
+        transform-origin: 50% 100%;
+        animation: anchor-breathe 5.8s ease-in-out infinite;
+      }
+      .head-bob {
+        transform-box: fill-box;
+        transform-origin: 50% 88%;
+        animation: anchor-head-bob 5.8s ease-in-out -0.4s infinite;
+      }
+      @keyframes anchor-breathe {
+        0%, 100% { transform: translateY(0px) scaleY(1); }
+        48% { transform: translateY(-3.5px) scaleY(1.007); }
+        76% { transform: translateY(-1px) scaleY(1.002); }
+      }
+      @keyframes anchor-head-bob {
+        0%, 100% { transform: translateY(0px) rotate(0deg); }
+        34% { transform: translateY(-2.5px) rotate(-0.3deg); }
+        72% { transform: translateY(1px) rotate(0.28deg); }
+      }
+
+      /* Heavy-lidded blinking eyelids (base geometry already rests tired/hooded) */
+      .eyelid-left, .eyelid-right {
+        transform-box: fill-box;
+        transform-origin: 50% 0%;
+        transform: translateY(0px) scaleY(1);
+        animation: anchor-blink 6.6s ease-in-out infinite;
+      }
+      @keyframes anchor-blink {
+        0%, 38%, 42.5%, 86%, 89.8%, 93.2%, 100% { transform: scaleY(1); }
+        40.2%, 40.8% { transform: scaleY(2.25); }
+        87.6%, 88.2% { transform: scaleY(2.25); }
+        91.2%, 91.8% { transform: scaleY(2.25); }
+      }
+
+      /* Subtle editorial iris drift */
+      .pupil-group {
+        animation: anchor-glance 9.5s ease-in-out infinite;
+      }
+      @keyframes anchor-glance {
+        0%, 26%, 55%, 82%, 100% { transform: translate(0px, 0px); }
+        32%, 44% { transform: translate(-2.4px, 0.5px); }
+        62%, 72% { transform: translate(2.4px, -0.4px); }
+      }
+
+      /* Expressive tired eyebrows */
+      .brow-left {
+        transform-box: fill-box;
+        transform-origin: 65% 50%;
+        animation: anchor-brow-left 7.4s ease-in-out infinite;
+      }
+      .brow-right {
+        transform-box: fill-box;
+        transform-origin: 35% 50%;
+        animation: anchor-brow-right 7.4s ease-in-out infinite;
+      }
+      @keyframes anchor-brow-left {
+        0%, 24%, 62%, 100% { transform: translateY(0px) rotate(0deg); }
+        34%, 48% { transform: translateY(-4.5px) rotate(-3deg); }
+        74%, 86% { transform: translateY(2px) rotate(1.5deg); }
+      }
+      @keyframes anchor-brow-right {
+        0%, 24%, 62%, 100% { transform: translateY(0px) rotate(0deg); }
+        34%, 48% { transform: translateY(-1.8px) rotate(1.8deg); }
+        74%, 86% { transform: translateY(2.5px) rotate(-1.6deg); }
+      }
+
+      /* Mouth: resting wry mouth by default, animated talking when .speaking is on svg root */
+      .mouth-rest {
+        opacity: 1;
+      }
+      .mouth-talk {
+        opacity: 0;
+        transform-box: fill-box;
+        transform-origin: 50% 42%;
+      }
+      svg.speaking .mouth-rest {
+        opacity: 0;
+      }
+      svg.speaking .mouth-pose-1 {
+        animation: speak-1 0.72s steps(1, end) infinite;
+      }
+      svg.speaking .mouth-pose-2 {
+        animation: speak-2 0.72s steps(1, end) infinite;
+      }
+      svg.speaking .mouth-pose-3 {
+        animation: speak-3 0.72s steps(1, end) infinite;
+      }
+      svg.speaking .mouth-pose-4 {
+        animation: speak-4 0.72s steps(1, end) infinite;
+      }
+      svg.speaking .brow-left {
+        animation: anchor-brow-left-speak 1.9s ease-in-out infinite;
+      }
+      svg.speaking .brow-right {
+        animation: anchor-brow-right-speak 1.9s ease-in-out infinite;
+      }
+      svg.speaking .head-bob {
+        animation: anchor-head-speak 2.2s ease-in-out infinite;
+      }
+      @keyframes speak-1 {
+        0%, 15%, 46%, 58%, 100% { opacity: 1; }
+        16%, 45%, 59%, 99% { opacity: 0; }
+      }
+      @keyframes speak-2 {
+        0%, 15%, 31%, 71%, 87%, 100% { opacity: 0; }
+        16%, 30%, 72%, 86% { opacity: 1; }
+      }
+      @keyframes speak-3 {
+        0%, 30%, 46%, 100% { opacity: 0; }
+        31%, 45% { opacity: 1; }
+      }
+      @keyframes speak-4 {
+        0%, 58%, 72%, 100% { opacity: 0; }
+        59%, 71%, 87%, 99% { opacity: 1; }
+      }
+      @keyframes anchor-brow-left-speak {
+        0%, 100% { transform: translateY(-2px) rotate(-1.6deg); }
+        38% { transform: translateY(-6.5px) rotate(-3.6deg); }
+        72% { transform: translateY(1px) rotate(0.8deg); }
+      }
+      @keyframes anchor-brow-right-speak {
+        0%, 100% { transform: translateY(0px) rotate(0.6deg); }
+        38% { transform: translateY(-3.5px) rotate(2.5deg); }
+        72% { transform: translateY(2.2px) rotate(-1.2deg); }
+      }
+      @keyframes anchor-head-speak {
+        0%, 100% { transform: translateY(0px) rotate(-0.3deg); }
+        28% { transform: translateY(-2.5px) rotate(0.55deg); }
+        62% { transform: translateY(1.2px) rotate(-0.55deg); }
+      }
+
+      /* Ambient studio life */
+      .lamp-glow {
+        animation: lamp-breathe 5s ease-in-out infinite;
+      }
+      @keyframes lamp-breathe {
+        0%, 100% { opacity: 0.88; }
+        50% { opacity: 1; }
+      }
+      .tally-blink {
+        animation: tally-pulse 2.4s ease-in-out infinite;
+      }
+      @keyframes tally-pulse {
+        0%, 100% { opacity: 0.94; }
+        50% { opacity: 0.48; }
+      }
+      .map-pulse {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: node-pulse 3.6s ease-out infinite;
+      }
+      .map-pulse-delay {
+        animation-delay: 1.8s;
+      }
+      @keyframes node-pulse {
+        0% { transform: scale(0.6); opacity: 0.85; }
+        100% { transform: scale(2.8); opacity: 0; }
+      }
+      .steam-1 {
+        animation: steam-rise 5.2s ease-in-out infinite;
+      }
+      .steam-2 {
+        animation: steam-rise 5.2s ease-in-out -2.6s infinite;
+      }
+      @keyframes steam-rise {
+        0% { transform: translateY(8px) scaleX(0.95); opacity: 0; }
+        25% { opacity: 0.44; }
+        75% { opacity: 0.28; }
+        100% { transform: translateY(-24px) scaleX(1.12); opacity: 0; }
+      }
+      .mote {
+        animation: mote-drift 8.5s ease-in-out infinite;
+      }
+      .mote-b {
+        animation: mote-drift 10.5s ease-in-out -3.5s infinite;
+      }
+      @keyframes mote-drift {
+        0%, 100% { transform: translate(0px, 0px); opacity: 0.2; }
+        50% { transform: translate(8px, -16px); opacity: 0.65; }
+      }
+      .thread-dash {
+        stroke-dasharray: 8 7;
+        animation: thread-flow 12s linear infinite;
+      }
+      @keyframes thread-flow {
+        from { stroke-dashoffset: 0; }
+        to { stroke-dashoffset: -60; }
+      }
+      .wave-bar {
+        transform-box: fill-box;
+        transform-origin: 50% 50%;
+        animation: wave-idle 2.4s ease-in-out infinite;
+      }
+      svg.speaking .wave-bar {
+        animation-duration: 0.6s;
+      }
+      @keyframes wave-idle {
+        0%, 100% { transform: scaleY(0.45); }
+        50% { transform: scaleY(1.12); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .breath-group, .head-bob, .eyelid-left, .eyelid-right, .pupil-group,
+        .brow-left, .brow-right, .lamp-glow, .tally-blink, .map-pulse,
+        .steam-1, .steam-2, .mote, .mote-b, .thread-dash, .wave-bar {
+          animation: none !important;
+        }
+      }
+    </style>
+
+    <!-- Studio and atmosphere gradients -->
+    <linearGradient id="wallBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#091116"/>
+      <stop offset="48%" stop-color="#0F1B22"/>
+      <stop offset="100%" stop-color="#0A1014"/>
+    </linearGradient>
+
+    <radialGradient id="mapBacklight" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#2D6270" stop-opacity="0.96"/>
+      <stop offset="50%" stop-color="#193C47" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0D1E24" stop-opacity="1"/>
+    </radialGradient>
+
+    <radialGradient id="centerAura" cx="50%" cy="44%" r="36%">
+      <stop offset="0%" stop-color="#F5C85B" stop-opacity="0.22"/>
+      <stop offset="42%" stop-color="#488D9C" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#10171B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="amberHaloLeft" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFE8A6" stop-opacity="0.92"/>
+      <stop offset="22%" stop-color="#F5C85B" stop-opacity="0.46"/>
+      <stop offset="55%" stop-color="#D48828" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="amberHaloRight" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFE296" stop-opacity="0.86"/>
+      <stop offset="24%" stop-color="#F5C85B" stop-opacity="0.4"/>
+      <stop offset="56%" stop-color="#C47822" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="amberWashLeft" cx="28%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="#F5C85B" stop-opacity="0.22"/>
+      <stop offset="46%" stop-color="#DF9A36" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="amberWashRight" cx="84%" cy="34%" r="42%">
+      <stop offset="0%" stop-color="#F5C85B" stop-opacity="0.19"/>
+      <stop offset="48%" stop-color="#D48C2E" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="deskLampSpill" cx="50%" cy="0%" r="100%">
+      <stop offset="0%" stop-color="#FFE9A3" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#F5C85B" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="redTallyGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF6B60" stop-opacity="0.95"/>
+      <stop offset="38%" stop-color="#EF4238" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#EF4238" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="monitorScreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A3E48"/>
+      <stop offset="55%" stop-color="#11272E"/>
+      <stop offset="100%" stop-color="#0B181D"/>
+    </linearGradient>
+
+    <!-- Character skin and shading -->
+    <linearGradient id="skinMain" x1="0.08" y1="0.18" x2="0.96" y2="0.78">
+      <stop offset="0%" stop-color="#F4C9A4"/>
+      <stop offset="34%" stop-color="#E4AC83"/>
+      <stop offset="68%" stop-color="#C68963"/>
+      <stop offset="100%" stop-color="#91604C"/>
+    </linearGradient>
+
+    <linearGradient id="skinNeck" x1="0.1" y1="0" x2="0.92" y2="0.4">
+      <stop offset="0%" stop-color="#D49A74"/>
+      <stop offset="50%" stop-color="#B37758"/>
+      <stop offset="100%" stop-color="#764C3F"/>
+    </linearGradient>
+
+    <radialGradient id="cheekWarmth" cx="22%" cy="44%" r="52%">
+      <stop offset="0%" stop-color="#F5C85B" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#E89C68" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="noseBridge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F7CFAF"/>
+      <stop offset="55%" stop-color="#DA9C75"/>
+      <stop offset="100%" stop-color="#A1674D"/>
+    </linearGradient>
+
+    <linearGradient id="stubbleGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#223038" stop-opacity="0"/>
+      <stop offset="36%" stop-color="#1C2930" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#131E25" stop-opacity="0.38"/>
+    </linearGradient>
+
+    <!-- Hair -->
+    <linearGradient id="hairBase" x1="0.12" y1="0" x2="0.88" y2="1">
+      <stop offset="0%" stop-color="#27343D"/>
+      <stop offset="44%" stop-color="#151E24"/>
+      <stop offset="100%" stop-color="#0B1014"/>
+    </linearGradient>
+
+    <linearGradient id="hairSheen" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#536875" stop-opacity="0.72"/>
+      <stop offset="52%" stop-color="#354652" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#161E24" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Clothing -->
+    <linearGradient id="jacketLeft" x1="0" y1="0" x2="1" y2="0.85">
+      <stop offset="0%" stop-color="#CF6139"/>
+      <stop offset="40%" stop-color="#AA4328"/>
+      <stop offset="100%" stop-color="#6E2616"/>
+    </linearGradient>
+
+    <linearGradient id="jacketRight" x1="0" y1="0" x2="1" y2="0.8">
+      <stop offset="0%" stop-color="#9A3B23"/>
+      <stop offset="52%" stop-color="#732817"/>
+      <stop offset="100%" stop-color="#45150C"/>
+    </linearGradient>
+
+    <linearGradient id="lapelLeft" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#DA6F42"/>
+      <stop offset="58%" stop-color="#AD452A"/>
+      <stop offset="100%" stop-color="#742716"/>
+    </linearGradient>
+
+    <linearGradient id="lapelRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9E3C23"/>
+      <stop offset="65%" stop-color="#762918"/>
+      <stop offset="100%" stop-color="#47170D"/>
+    </linearGradient>
+
+    <linearGradient id="shirtPaper" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#F7EFE0"/>
+      <stop offset="55%" stop-color="#EFE4CC"/>
+      <stop offset="100%" stop-color="#C8C3B3"/>
+    </linearGradient>
+
+    <linearGradient id="tieGrad" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#5B1B19"/>
+      <stop offset="28%" stop-color="#EF4238"/>
+      <stop offset="72%" stop-color="#B92A24"/>
+      <stop offset="100%" stop-color="#691815"/>
+    </linearGradient>
+
+    <!-- Desk, folders, lamp, microphone -->
+    <linearGradient id="deskTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#271F19"/>
+      <stop offset="14%" stop-color="#1A1614"/>
+      <stop offset="56%" stop-color="#121417"/>
+      <stop offset="100%" stop-color="#0B0F12"/>
+    </linearGradient>
+
+    <linearGradient id="deskEdge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5E4129"/>
+      <stop offset="18%" stop-color="#9B6E3D"/>
+      <stop offset="48%" stop-color="#304148"/>
+      <stop offset="78%" stop-color="#6F5130"/>
+      <stop offset="100%" stop-color="#1C262B"/>
+    </linearGradient>
+
+    <radialGradient id="deskWarmPool" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F5C85B" stop-opacity="0.3"/>
+      <stop offset="62%" stop-color="#C98A32" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#F5C85B" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="folderCream" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F4EBD8"/>
+      <stop offset="100%" stop-color="#CDBDA0"/>
+    </linearGradient>
+
+    <linearGradient id="folderManila" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E2C796"/>
+      <stop offset="100%" stop-color="#A8895A"/>
+    </linearGradient>
+
+    <linearGradient id="folderDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C4A473"/>
+      <stop offset="100%" stop-color="#846741"/>
+    </linearGradient>
+
+    <linearGradient id="brassMetal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6B4D25"/>
+      <stop offset="32%" stop-color="#F5C85B"/>
+      <stop offset="56%" stop-color="#B88635"/>
+      <stop offset="100%" stop-color="#4A3418"/>
+    </linearGradient>
+
+    <linearGradient id="lampShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE18C"/>
+      <stop offset="36%" stop-color="#DB912E"/>
+      <stop offset="100%" stop-color="#6D3F16"/>
+    </linearGradient>
+
+    <linearGradient id="micBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1E282E"/>
+      <stop offset="28%" stop-color="#536670"/>
+      <stop offset="54%" stop-color="#25333A"/>
+      <stop offset="82%" stop-color="#141C21"/>
+      <stop offset="100%" stop-color="#0B1014"/>
+    </linearGradient>
+
+    <linearGradient id="micGrille" x1="0" y1="0" x2="1" y2="0.15">
+      <stop offset="0%" stop-color="#6C7D86"/>
+      <stop offset="32%" stop-color="#D7D9CE"/>
+      <stop offset="58%" stop-color="#76848A"/>
+      <stop offset="100%" stop-color="#2D3A40"/>
+    </linearGradient>
+
+    <linearGradient id="mugGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F6EAD4"/>
+      <stop offset="46%" stop-color="#DFD2B8"/>
+      <stop offset="100%" stop-color="#877C68"/>
+    </linearGradient>
+
+    <linearGradient id="edgeVignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#060B0E" stop-opacity="0.72"/>
+      <stop offset="22%" stop-color="#060B0E" stop-opacity="0"/>
+      <stop offset="78%" stop-color="#060B0E" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#060B0E" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <radialGradient id="topBottomVig" cx="50%" cy="44%" r="64%">
+      <stop offset="42%" stop-color="#091014" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#05090C" stop-opacity="0.76"/>
+    </radialGradient>
+
+    <!-- Patterns -->
+    <pattern id="tiePattern" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+      <rect width="16" height="16" fill="transparent"/>
+      <rect x="0" y="0" width="2.4" height="16" fill="#F5C85B" opacity="0.28"/>
+      <rect x="7" y="0" width="3" height="16" fill="#10171B" opacity="0.26"/>
+    </pattern>
+
+    <pattern id="tweedTex" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M0 5 L5 0 M5 10 L10 5" stroke="#10171B" stroke-width="0.9" opacity="0.16"/>
+      <path d="M0 0 L5 5 M5 5 L10 10" stroke="#F4EBD8" stroke-width="0.6" opacity="0.06"/>
+    </pattern>
+
+    <pattern id="mapDots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1" fill="#6FC4CF" opacity="0.14"/>
+    </pattern>
+
+    <pattern id="micMesh" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 3 H6 M3 0 V6" stroke="#10171B" stroke-width="1" opacity="0.52"/>
+    </pattern>
+
+    <!-- Filters -->
+    <filter id="paperGrain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="2" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.95  0 0 0 0 0.92  0 0 0 0 0.84  0 0 0 0.045 0"/>
+    </filter>
+
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+
+    <!-- Clip paths -->
+    <clipPath id="mapFrameClip">
+      <rect x="132" y="62" width="1336" height="518" rx="6"/>
+    </clipPath>
+    <clipPath id="eyeLeftClip">
+      <path d="M697,308 C708,287 750,285 767,307 C752,326 709,327 697,308 Z"/>
+    </clipPath>
+    <clipPath id="eyeRightClip">
+      <path d="M833,307 C850,285 892,287 903,308 C891,327 848,326 833,307 Z"/>
+    </clipPath>
+    <clipPath id="monitorClip">
+      <rect x="1252" y="348" width="234" height="148" rx="8"/>
+    </clipPath>
+    <clipPath id="mouthClip">
+      <path d="M750,430 L850,430 L846,484 L754,484 Z"/>
+    </clipPath>
+    <clipPath id="tieClip">
+      <path d="M782,598 L818,598 L838,812 L800,884 L762,812 Z"/>
+    </clipPath>
+    <clipPath id="jacketLClip">
+      <path d="M708,526 C638,538 518,562 452,602 C408,628 386,740 368,900 L798,900 L798,645 C774,600 735,552 708,526 Z"/>
+    </clipPath>
+    <clipPath id="jacketRClip">
+      <path d="M892,526 C962,538 1082,562 1148,602 C1192,628 1214,740 1232,900 L800,900 L800,645 C826,600 865,552 892,526 Z"/>
+    </clipPath>
+    <clipPath id="stubbleClip">
+      <path d="M666,362 C666,400 672,446 696,474 C724,504 758,520 800,520 C842,520 876,504 904,474 C928,446 934,400 934,362 L914,394 C900,422 868,429 842,418 C824,411 776,411 758,418 C732,429 700,422 686,394 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. STUDIO BACKDROP AND ARCHITECTURAL PANELING -->
+  <g id="bg-studio">
+    <rect width="1600" height="900" fill="url(#wallBg)"/>
+    <!-- Acoustic vertical slat panels along outer walls -->
+    <g fill="#070C10" opacity="0.72">
+      <rect x="20" y="0" width="16" height="650"/>
+      <rect x="52" y="0" width="16" height="650"/>
+      <rect x="84" y="0" width="16" height="650"/>
+      <rect x="1500" y="0" width="16" height="650"/>
+      <rect x="1532" y="0" width="16" height="650"/>
+      <rect x="1564" y="0" width="16" height="650"/>
+    </g>
+    <g fill="#192A32" opacity="0.28">
+      <rect x="36" y="0" width="2" height="650"/>
+      <rect x="68" y="0" width="2" height="650"/>
+      <rect x="100" y="0" width="2" height="650"/>
+      <rect x="1498" y="0" width="2" height="650"/>
+      <rect x="1530" y="0" width="2" height="650"/>
+      <rect x="1562" y="0" width="2" height="650"/>
+    </g>
+    <!-- Overhead studio light rail -->
+    <rect x="0" y="0" width="1600" height="34" fill="#080E12"/>
+    <rect x="0" y="34" width="1600" height="4" fill="#1F343D" opacity="0.65"/>
+    <rect x="220" y="18" width="90" height="10" rx="3" fill="#17242C"/>
+    <rect x="1290" y="18" width="90" height="10" rx="3" fill="#17242C"/>
+  </g>
+
+  <!-- 2. SOFTLY LIT TEAL WORLD MAP STUDIO WALL -->
+  <g id="bg-worldmap">
+    <!-- Recessed outer bezel -->
+    <rect x="120" y="50" width="1360" height="542" rx="10" fill="#081014" stroke="#223E48" stroke-width="3"/>
+    <g clip-path="url(#mapFrameClip)">
+      <rect x="132" y="62" width="1336" height="518" fill="url(#mapBacklight)"/>
+      <rect x="132" y="62" width="1336" height="518" fill="url(#mapDots)"/>
+
+      <!-- Subtle lat/long graticule grid -->
+      <g stroke="#64B2BE" stroke-width="1" opacity="0.16" fill="none">
+        <line x1="132" y1="145" x2="1468" y2="145"/>
+        <line x1="132" y1="230" x2="1468" y2="230"/>
+        <line x1="132" y1="315" x2="1468" y2="315" stroke-dasharray="6 6" opacity="0.28"/>
+        <line x1="132" y1="400" x2="1468" y2="400"/>
+        <line x1="132" y1="485" x2="1468" y2="485"/>
+
+        <path d="M260,62 Q235,320 272,580"/>
+        <path d="M445,62 Q430,320 450,580"/>
+        <path d="M625,62 Q615,320 628,580"/>
+        <line x1="800" y1="62" x2="800" y2="580" stroke-dasharray="5 7" opacity="0.24"/>
+        <path d="M975,62 Q985,320 972,580"/>
+        <path d="M1155,62 Q1170,320 1150,580"/>
+        <path d="M1340,62 Q1365,320 1328,580"/>
+      </g>
+
+      <!-- Stylized editorial continents -->
+      <g fill="#2F6E7B" stroke="#62B2BE" stroke-width="1.4" stroke-linejoin="round" opacity="0.64">
+        <!-- North America -->
+        <path d="M168,142 L222,126 L278,136 L342,120 L402,138 L442,164 L412,188 L434,218 L404,248 L368,266 L342,298 L330,328 L352,344 L336,360 L294,332 L262,286 L246,258 L224,234 L218,194 L182,172 Z"/>
+        <!-- Greenland -->
+        <path d="M452,92 L516,84 L548,106 L526,142 L486,154 L458,128 Z"/>
+        <!-- Central America and Caribbean -->
+        <path d="M350,350 L376,364 L392,388 L374,394 L344,368 Z"/>
+        <circle cx="426" cy="348" r="5"/>
+        <circle cx="446" cy="356" r="3.5"/>
+        <!-- South America -->
+        <path d="M394,386 L432,374 L486,396 L534,424 L546,456 L516,496 L488,528 L462,566 L444,562 L434,518 L412,482 L394,432 Z"/>
+        <!-- Europe -->
+        <path d="M686,156 L724,132 L768,126 L810,140 L832,166 L818,198 L788,214 L756,216 L728,236 L700,238 L680,218 L694,192 Z"/>
+        <!-- Scandinavia -->
+        <path d="M744,98 L782,88 L814,108 L792,130 L762,126 Z"/>
+        <!-- Africa -->
+        <path d="M686,258 L742,248 L796,262 L836,288 L852,324 L876,348 L852,396 L826,454 L792,508 L758,504 L738,448 L722,394 L682,364 L662,318 L668,284 Z"/>
+        <!-- Eurasia / Asia -->
+        <path d="M832,140 L908,118 L992,116 L1082,122 L1178,126 L1274,146 L1338,162 L1312,188 L1256,204 L1238,242 L1196,274 L1174,316 L1144,334 L1122,306 L1088,308 L1060,348 L1026,336 L1006,294 L978,306 L944,296 L916,312 L884,284 L852,258 L828,224 L824,182 Z"/>
+        <!-- Japan -->
+        <path d="M1268,236 L1284,226 L1292,254 L1276,272 L1264,260 Z"/>
+        <!-- SE Asia / Indonesia -->
+        <path d="M1120,356 L1158,354 L1182,372 L1144,380 Z"/>
+        <path d="M1192,366 L1240,360 L1252,374 L1198,380 Z"/>
+        <!-- Australia (placed cleanly left of monitor bottom-edge) -->
+        <path d="M1076,418 L1132,402 L1188,420 L1208,464 L1184,502 L1128,510 L1082,492 L1064,454 Z"/>
+      </g>
+
+      <!-- Investigation red threads across the world map -->
+      <g fill="none" stroke="#EF4238" stroke-linecap="round">
+        <path class="thread-dash" d="M352,248 Q458,284 494,442" stroke-width="2" opacity="0.72"/>
+        <path class="thread-dash" d="M494,442 Q646,356 764,194" stroke-width="1.8" opacity="0.6"/>
+        <path d="M764,194 Q972,146 1126,238" stroke-width="1.6" stroke-dasharray="5 6" opacity="0.52"/>
+        <path d="M1126,238 Q1152,340 1138,450" stroke-width="1.6" stroke-dasharray="5 6" opacity="0.5"/>
+      </g>
+
+      <!-- Map pins and soft animated signal rings -->
+      <g>
+        <circle class="map-pulse" cx="494" cy="442" r="7" fill="none" stroke="#EF4238" stroke-width="1.8"/>
+        <circle cx="494" cy="442" r="5" fill="#EF4238"/>
+        <circle cx="494" cy="442" r="2" fill="#F4EBD8"/>
+
+        <circle class="map-pulse map-pulse-delay" cx="352" cy="248" r="6" fill="none" stroke="#F5C85B" stroke-width="1.6"/>
+        <circle cx="352" cy="248" r="4.5" fill="#F5C85B"/>
+
+        <circle cx="1126" cy="238" r="4.2" fill="#F5C85B"/>
+        <circle cx="1138" cy="450" r="4.2" fill="#EF4238"/>
+      </g>
+
+      <!-- Soft seamless amber ambient washes (no hard polygon edges) -->
+      <rect class="lamp-glow" x="132" y="62" width="1336" height="518" fill="url(#amberWashLeft)"/>
+      <rect class="lamp-glow" x="132" y="62" width="1336" height="518" fill="url(#amberWashRight)"/>
+
+      <!-- Warm center separation aura directly behind detective -->
+      <ellipse cx="800" cy="315" rx="450" ry="320" fill="url(#centerAura)"/>
+
+      <!-- Subtle glass scanline shimmer -->
+      <g stroke="#9BE0E8" stroke-width="1" opacity="0.045">
+        <line x1="132" y1="100" x2="1468" y2="100"/>
+        <line x1="132" y1="186" x2="1468" y2="186"/>
+        <line x1="132" y1="272" x2="1468" y2="272"/>
+        <line x1="132" y1="358" x2="1468" y2="358"/>
+        <line x1="132" y1="444" x2="1468" y2="444"/>
+        <line x1="132" y1="530" x2="1468" y2="530"/>
+      </g>
+    </g>
+
+    <!-- Studio wall red tally beacon upper-left of map frame -->
+    <g id="wall-tally">
+      <rect x="196" y="42" width="44" height="16" rx="4" fill="#182228" stroke="#080D10" stroke-width="2"/>
+      <circle class="tally-blink" cx="218" cy="50" r="18" fill="url(#redTallyGlow)"/>
+      <rect class="tally-blink" x="206" y="46" width="24" height="8" rx="4" fill="#EF4238"/>
+    </g>
+  </g>
+
+  <!-- 3. AMBER WALL SCONCES AND STUDIO MONITOR -->
+  <g id="bg-lamps-and-monitor">
+    <!-- Left fluted vintage amber wall sconce -->
+    <g id="sconce-left">
+      <ellipse class="lamp-glow" cx="216" cy="226" rx="185" ry="155" fill="url(#amberHaloLeft)"/>
+      <!-- Wall brass mounting plate -->
+      <rect x="196" y="198" width="40" height="96" rx="8" fill="#1A1512" stroke="#0C0F11" stroke-width="2.5"/>
+      <rect x="207" y="210" width="18" height="72" rx="4" fill="url(#brassMetal)"/>
+      <!-- Fluted warm frosted glass cylinder -->
+      <rect x="190" y="176" width="52" height="92" rx="14" fill="url(#lampShade)" stroke="#241509" stroke-width="2.5"/>
+      <rect x="198" y="186" width="12" height="72" rx="6" fill="#FFF3C8" opacity="0.72"/>
+      <line x1="216" y1="184" x2="216" y2="262" stroke="#B8711D" stroke-width="2" opacity="0.5"/>
+      <line x1="229" y1="184" x2="229" y2="262" stroke="#7A4411" stroke-width="2" opacity="0.45"/>
+      <rect x="183" y="170" width="66" height="11" rx="4" fill="#2A1D12" stroke="#0B0F12" stroke-width="2"/>
+      <rect x="183" y="264" width="66" height="11" rx="4" fill="#2A1D12" stroke="#0B0F12" stroke-width="2"/>
+      <circle cx="216" cy="283" r="4" fill="url(#brassMetal)" stroke="#0B0F12" stroke-width="1.5"/>
+    </g>
+
+    <!-- Right fluted vintage amber wall sconce -->
+    <g id="sconce-right">
+      <ellipse class="lamp-glow" cx="1386" cy="196" rx="175" ry="148" fill="url(#amberHaloRight)"/>
+      <rect x="1366" y="170" width="40" height="94" rx="8" fill="#1A1512" stroke="#0C0F11" stroke-width="2.5"/>
+      <rect x="1377" y="182" width="18" height="70" rx="4" fill="url(#brassMetal)"/>
+      <rect x="1360" y="148" width="52" height="90" rx="14" fill="url(#lampShade)" stroke="#241509" stroke-width="2.5"/>
+      <rect x="1368" y="158" width="12" height="70" rx="6" fill="#FFF3C8" opacity="0.68"/>
+      <line x1="1386" y1="156" x2="1386" y2="232" stroke="#B8711D" stroke-width="2" opacity="0.5"/>
+      <line x1="1399" y1="156" x2="1399" y2="232" stroke="#7A4411" stroke-width="2" opacity="0.45"/>
+      <rect x="1353" y="142" width="66" height="11" rx="4" fill="#2A1D12" stroke="#0B0F12" stroke-width="2"/>
+      <rect x="1353" y="234" width="66" height="11" rx="4" fill="#2A1D12" stroke="#0B0F12" stroke-width="2"/>
+      <circle cx="1386" cy="253" r="4" fill="url(#brassMetal)" stroke="#0B0F12" stroke-width="1.5"/>
+    </g>
+
+    <!-- Studio Monitor (mid-right background, no text) -->
+    <g id="studio-monitor">
+      <path d="M1368,512 L1368,618 L1315,642 L1425,642 L1378,618" fill="#141C21" stroke="#0A0F12" stroke-width="3"/>
+      <rect x="1238" y="334" width="262" height="176" rx="14" fill="#172026" stroke="#090E11" stroke-width="4"/>
+      <rect x="1244" y="340" width="250" height="164" rx="10" fill="none" stroke="#314954" stroke-width="1.5" opacity="0.7"/>
+      <!-- Red tally light on monitor top -->
+      <circle class="tally-blink" cx="1282" cy="332" r="22" fill="url(#redTallyGlow)"/>
+      <rect x="1264" y="324" width="36" height="12" rx="4" fill="#1E272D" stroke="#0A0E11" stroke-width="2"/>
+      <rect class="tally-blink" x="1272" y="327" width="20" height="6" rx="3" fill="#EF4238"/>
+      <!-- Glowing monitor screen -->
+      <g clip-path="url(#monitorClip)">
+        <rect x="1252" y="348" width="234" height="148" fill="url(#monitorScreen)"/>
+        <g stroke="#4A99A6" stroke-width="0.9" opacity="0.22">
+          <line x1="1252" y1="384" x2="1486" y2="384"/>
+          <line x1="1252" y1="420" x2="1486" y2="420"/>
+          <line x1="1252" y1="456" x2="1486" y2="456"/>
+          <line x1="1310" y1="348" x2="1310" y2="496"/>
+          <line x1="1368" y1="348" x2="1368" y2="496"/>
+          <line x1="1426" y1="348" x2="1426" y2="496"/>
+        </g>
+        <!-- Abstract miniature pinned evidence network (no text) -->
+        <rect x="1274" y="370" width="46" height="32" rx="3" fill="#F4EBD8" opacity="0.86"/>
+        <rect x="1281" y="378" width="28" height="4" rx="1" fill="#10171B" opacity="0.5"/>
+        <rect x="1281" y="387" width="22" height="3" rx="1" fill="#10171B" opacity="0.3"/>
+
+        <rect x="1414" y="374" width="46" height="32" rx="3" fill="#F4EBD8" opacity="0.86"/>
+        <rect x="1421" y="382" width="28" height="4" rx="1" fill="#10171B" opacity="0.5"/>
+        <rect x="1421" y="391" width="18" height="3" rx="1" fill="#10171B" opacity="0.3"/>
+
+        <rect x="1344" y="424" width="48" height="32" rx="3" fill="#F5C85B" opacity="0.9"/>
+        <circle cx="1368" cy="440" r="7" fill="#10171B" opacity="0.38"/>
+
+        <path d="M1320,388 Q1342,410 1348,434" fill="none" stroke="#EF4238" stroke-width="2.2"/>
+        <path d="M1414,392 Q1396,412 1388,434" fill="none" stroke="#EF4238" stroke-width="2.2"/>
+        <circle cx="1320" cy="388" r="3.5" fill="#EF4238"/>
+        <circle cx="1414" cy="392" r="3.5" fill="#EF4238"/>
+
+        <!-- Tiny live audio waveform bars -->
+        <g fill="#6DC6D1" opacity="0.72">
+          <rect class="wave-bar" x="1272" y="472" width="4" height="14" rx="2"/>
+          <rect class="wave-bar" style="animation-delay:0.2s" x="1282" y="468" width="4" height="22" rx="2"/>
+          <rect class="wave-bar" style="animation-delay:0.4s" x="1292" y="471" width="4" height="16" rx="2"/>
+          <rect class="wave-bar" style="animation-delay:0.1s" x="1302" y="466" width="4" height="26" rx="2"/>
+          <rect class="wave-bar" style="animation-delay:0.35s" x="1312" y="470" width="4" height="18" rx="2"/>
+          <rect class="wave-bar" style="animation-delay:0.55s" x="1322" y="473" width="4" height="12" rx="2"/>
+        </g>
+        <!-- Diagonal glass reflection -->
+        <polygon points="1252,348 1342,348 1280,496 1252,496" fill="#F4EBD8" opacity="0.06"/>
+      </g>
+      <circle cx="1474" cy="500" r="2.6" fill="#F5C85B"/>
+      <circle cx="1484" cy="500" r="2.6" fill="#EF4238"/>
+    </g>
+  </g>
+
+  <!-- 4. DETECTIVE ANCHOR (centered x=800, head top y=80, chin y=520) -->
+  <g id="character-anchor" class="breath-group">
+    <!-- TORSO, RUST JACKET, SHIRT AND TIE -->
+    <g id="character-torso">
+      <!-- Broad shoulder drop shadow onto studio map wall -->
+      <path d="M362,900 C382,724 408,622 452,592 C522,548 642,522 720,516 L880,516 C958,522 1078,548 1148,592 C1192,622 1218,724 1238,900 Z" fill="#060D11" opacity="0.52" filter="url(#softGlow)"/>
+
+      <!-- Broad confident rust jacket shoulders -->
+      <path d="M368,900 C386,740 408,628 452,602 C518,562 638,538 708,526 L892,526 C962,538 1082,562 1148,602 C1192,628 1214,740 1232,900 Z" fill="#6F2616" stroke="#10171B" stroke-width="5" stroke-linejoin="round"/>
+
+      <!-- Left jacket side (warm amber key light) -->
+      <g clip-path="url(#jacketLClip)">
+        <rect x="360" y="520" width="444" height="385" fill="url(#jacketLeft)"/>
+        <rect x="360" y="520" width="444" height="385" fill="url(#tweedTex)"/>
+        <path d="M476,608 C514,672 522,782 508,900" fill="none" stroke="#4D180E" stroke-width="9" stroke-linecap="round" opacity="0.38"/>
+        <path d="M540,602 C560,660 556,730 540,792" fill="none" stroke="#DD7345" stroke-width="4" stroke-linecap="round" opacity="0.32"/>
+      </g>
+
+      <!-- Right jacket side (cool teal noir shadow) -->
+      <g clip-path="url(#jacketRClip)">
+        <rect x="798" y="520" width="444" height="385" fill="url(#jacketRight)"/>
+        <rect x="798" y="520" width="444" height="385" fill="url(#tweedTex)"/>
+        <path d="M1124,608 C1086,672 1078,782 1092,900" fill="none" stroke="#2D0F09" stroke-width="11" stroke-linecap="round" opacity="0.54"/>
+        <path d="M1060,596 C1038,656 1042,728 1060,792" fill="none" stroke="#4A180D" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
+      </g>
+
+      <!-- Warm amber rim strokes along shoulders -->
+      <path d="M402,718 C418,652 436,612 462,596 C524,560 626,540 704,528" fill="none" stroke="#F5C85B" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+      <path d="M1198,718 C1182,652 1164,612 1138,596 C1076,560 974,540 896,528" fill="none" stroke="#F5C85B" stroke-width="2.6" stroke-linecap="round" opacity="0.38"/>
+
+      <!-- Re-stroke outer jacket silhouette cleanly -->
+      <path d="M368,900 C386,740 408,628 452,602 C518,562 638,538 708,526 L892,526 C962,538 1082,562 1148,602 C1192,628 1214,740 1232,900" fill="none" stroke="#10171B" stroke-width="5" stroke-linejoin="round"/>
+
+      <!-- Warm paper dress shirt V-front -->
+      <path d="M708,524 L892,524 L842,882 L758,882 Z" fill="url(#shirtPaper)" stroke="#10171B" stroke-width="3.5"/>
+      <line x1="800" y1="588" x2="800" y2="880" stroke="#B6AC96" stroke-width="2"/>
+      <path d="M708,524 L746,524 L792,820 L760,820 Z" fill="#10171B" opacity="0.09"/>
+      <path d="M892,524 L854,524 L808,820 L840,820 Z" fill="#10171B" opacity="0.18"/>
+
+      <!-- Neck -->
+      <path d="M726,480 L874,480 L878,554 C856,586 744,586 722,554 Z" fill="url(#skinNeck)" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M754,520 C758,542 764,556 776,568" fill="none" stroke="#F0BD95" stroke-width="3.5" stroke-linecap="round" opacity="0.34"/>
+      <path d="M846,518 C842,540 836,554 824,566" fill="none" stroke="#6E4438" stroke-width="4" stroke-linecap="round" opacity="0.45"/>
+      <!-- Deep cast shadow under chin -->
+      <path d="M724,488 C744,532 774,548 800,548 C826,548 856,532 876,488 L874,518 C850,550 826,562 800,562 C774,562 750,550 726,518 Z" fill="#3D1F18" opacity="0.58"/>
+
+      <!-- Loosened dress shirt collar points -->
+      <path d="M724,504 L698,538 L740,594 L792,564 Z" fill="#F4EBD8" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M718,518 L742,580 L784,559" fill="none" stroke="#D5C8AD" stroke-width="2.5" opacity="0.7"/>
+      <path d="M876,504 L902,538 L860,594 L808,564 Z" fill="#DED3BC" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M882,518 L858,580 L816,559" fill="none" stroke="#B6AB95" stroke-width="2.5" opacity="0.8"/>
+      <path d="M784,562 L800,578 L816,562" fill="none" stroke="#10171B" stroke-width="3" stroke-linejoin="round"/>
+
+      <!-- Signal-red striped detective tie -->
+      <g id="necktie">
+        <path d="M782,598 L818,598 L838,812 L800,884 L762,812 Z" fill="url(#tieGrad)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+        <g clip-path="url(#tieClip)">
+          <rect x="758" y="596" width="84" height="292" fill="url(#tiePattern)"/>
+          <path d="M800,598 L793,638 L800,660 L807,638 Z" fill="#10171B" opacity="0.34"/>
+        </g>
+        <path d="M782,598 L818,598 L838,812 L800,884 L762,812 Z" fill="none" stroke="#10171B" stroke-width="3.8" stroke-linejoin="round"/>
+        <!-- Tie knot cleanly visible above y=630 -->
+        <path d="M774,564 C788,558 812,558 826,564 L819,604 C806,608 794,608 781,604 Z" fill="#DF362D" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M778,570 C790,566 806,566 818,570" fill="none" stroke="#FF8A7A" stroke-width="2" opacity="0.52"/>
+        <path d="M797,588 L795,604 M804,588 L806,604" stroke="#4D110F" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+        <!-- Brass tie bar -->
+        <rect x="772" y="704" width="54" height="7" rx="2" fill="url(#brassMetal)" stroke="#10171B" stroke-width="2"/>
+      </g>
+
+      <!-- Left rust jacket notched lapel -->
+      <path d="M712,520 C680,528 644,548 626,578 L664,606 L640,630 L792,866 L798,844 C762,732 736,620 712,520 Z" fill="url(#lapelLeft)" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M692,538 C668,548 648,564 638,578 M654,628 L778,824" fill="none" stroke="#F5C85B" stroke-width="1.6" stroke-dasharray="5 5" opacity="0.44"/>
+      <!-- Subtle brass lapel pin (no text) -->
+      <circle cx="670" cy="590" r="5.5" fill="#F5C85B" stroke="#10171B" stroke-width="2"/>
+      <circle cx="668.5" cy="588.5" r="1.6" fill="#FFF4C8"/>
+
+      <!-- Right rust jacket notched lapel -->
+      <path d="M888,520 C920,528 956,548 974,578 L936,606 L960,630 L808,866 L802,844 C838,732 864,620 888,520 Z" fill="url(#lapelRight)" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M908,538 C932,548 952,564 962,578 M946,628 L822,824" fill="none" stroke="#D9744A" stroke-width="1.4" stroke-dasharray="5 5" opacity="0.3"/>
+
+      <!-- Jacket collar stand -->
+      <path d="M708,528 C714,516 720,512 728,510 L724,544 Z" fill="#6F2616" stroke="#10171B" stroke-width="3.2" stroke-linejoin="round"/>
+      <path d="M892,528 C886,516 880,512 872,510 L876,544 Z" fill="#4A180E" stroke="#10171B" stroke-width="3.2" stroke-linejoin="round"/>
+    </g>
+
+    <!-- HEAD GROUP (hair crest peak EXACTLY y=80, chin bottom EXACTLY y=520) -->
+    <g id="character-head" class="head-bob">
+      <!-- Back hair mass behind ears -->
+      <path d="M642,318 C622,254 624,182 658,138 C686,100 736,86 800,86 C864,86 914,102 942,140 C976,184 978,256 958,318 Z" fill="#0E1419" stroke="#10171B" stroke-width="4.5"/>
+
+      <!-- Left ear -->
+      <g id="ear-left">
+        <path d="M666,296 C642,288 628,304 631,336 C634,366 650,388 674,386 Z" fill="#DFA37A" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M658,312 C644,310 640,324 644,344 C648,358 656,366 666,364" fill="none" stroke="#8C5942" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M648,332 C654,326 660,332 659,344" fill="none" stroke="#8C5942" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+
+      <!-- Right ear -->
+      <g id="ear-right">
+        <path d="M934,296 C958,288 972,304 969,336 C966,366 950,388 926,386 Z" fill="#9E6C56" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M942,312 C956,310 960,324 956,344 C952,358 944,366 934,364" fill="none" stroke="#5A392F" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M952,332 C946,326 940,332 941,344" fill="none" stroke="#5A392F" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+
+      <!-- Sculpted angular noir detective face (chin bottom hits y=520) -->
+      <path d="M664,216 C668,154 722,126 800,126 C878,126 932,154 936,216 C939,264 941,314 935,352 C929,404 920,446 894,474 C868,502 836,520 800,520 C764,520 732,502 706,474 C680,446 671,404 665,352 C659,314 661,264 664,216 Z" fill="url(#skinMain)" stroke="#10171B" stroke-width="4.8" stroke-linejoin="round"/>
+
+      <!-- Warm amber key-light glow on left side -->
+      <path d="M666,220 C670,162 722,130 798,130 L788,516 C756,514 726,498 708,472 C682,444 674,404 668,352 C662,314 664,266 666,220 Z" fill="url(#cheekWarmth)"/>
+
+      <!-- Cool teal noir shadow plane on right side of face -->
+      <path d="M890,162 C922,180 934,214 934,274 C934,336 930,404 906,454 C886,492 850,516 804,518 C834,510 862,492 880,460 C896,432 898,378 904,334 C910,282 906,212 890,162 Z" fill="#183440" opacity="0.34"/>
+
+      <!-- Sideburns -->
+      <path d="M662,238 L680,242 L676,326 L662,312 Z" fill="#172026" stroke="#10171B" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M938,238 L920,242 L924,326 L938,312 Z" fill="#10171B" stroke="#10171B" stroke-width="2" stroke-linejoin="round"/>
+
+      <!-- Hairline cast shadow -->
+      <path d="M666,224 C704,196 756,190 806,192 C856,194 900,200 934,224 L934,196 C894,172 844,164 798,164 C746,164 696,172 666,196 Z" fill="#6D4334" opacity="0.44"/>
+
+      <!-- Subtle tired forehead creases -->
+      <g fill="none" stroke="#8C5942" stroke-width="2" stroke-linecap="round" opacity="0.4">
+        <path d="M730,214 Q798,205 864,214"/>
+        <path d="M746,229 Q800,223 852,229"/>
+      </g>
+
+      <!-- Subtle five-o'clock shadow / stubble -->
+      <g clip-path="url(#stubbleClip)">
+        <rect x="655" y="360" width="290" height="165" fill="url(#stubbleGrad)"/>
+        <g fill="#19252D" opacity="0.36">
+          <circle cx="712" cy="458" r="1.1"/><circle cx="724" cy="468" r="1"/><circle cx="738" cy="454" r="1.1"/>
+          <circle cx="702" cy="442" r="1"/><circle cx="748" cy="482" r="1.2"/><circle cx="764" cy="496" r="1.1"/>
+          <circle cx="778" cy="488" r="1"/><circle cx="792" cy="500" r="1.2"/><circle cx="808" cy="498" r="1.1"/>
+          <circle cx="826" cy="492" r="1"/><circle cx="842" cy="486" r="1.2"/><circle cx="858" cy="476" r="1.1"/>
+          <circle cx="876" cy="464" r="1.1"/><circle cx="892" cy="448" r="1"/><circle cx="888" cy="432" r="1.1"/>
+          <circle cx="726" cy="484" r="1.2"/><circle cx="742" cy="496" r="1"/><circle cx="868" cy="486" r="1.1"/>
+          <circle cx="768" cy="422" r="0.9"/><circle cx="786" cy="420" r="1"/><circle cx="806" cy="420" r="0.9"/>
+          <circle cx="826" cy="421" r="1"/><circle cx="840" cy="424" r="0.9"/><circle cx="754" cy="470" r="1.1"/>
+          <circle cx="846" cy="468" r="1"/><circle cx="778" cy="508" r="1.1"/><circle cx="822" cy="508" r="1.1"/>
+          <circle cx="706" cy="468" r="1"/><circle cx="898" cy="460" r="1.1"/><circle cx="814" cy="480" r="1"/>
+          <circle cx="784" cy="478" r="1"/><circle cx="799" cy="484" r="1.1"/><circle cx="718" cy="430" r="1"/>
+          <circle cx="882" cy="416" r="1"/><circle cx="862" cy="442" r="1"/><circle cx="734" cy="440" r="1"/>
+        </g>
+      </g>
+
+      <!-- Cheekbone and nasolabial expression lines -->
+      <path d="M686,364 C694,388 710,402 724,408" fill="none" stroke="#8F5841" stroke-width="2.2" stroke-linecap="round" opacity="0.34"/>
+      <path d="M914,364 C906,388 890,402 876,408" fill="none" stroke="#6B3F33" stroke-width="2.4" stroke-linecap="round" opacity="0.44"/>
+      <path d="M746,396 C734,412 728,430 726,448" fill="none" stroke="#8C5640" stroke-width="2.2" stroke-linecap="round" opacity="0.44"/>
+      <path d="M854,396 C866,412 872,430 874,448" fill="none" stroke="#6F4234" stroke-width="2.4" stroke-linecap="round" opacity="0.48"/>
+
+      <!-- Under-lip shadow and chin highlight -->
+      <path d="M780,474 Q800,483 820,474" fill="none" stroke="#7A4939" stroke-width="3.2" stroke-linecap="round" opacity="0.54"/>
+      <ellipse cx="800" cy="498" rx="22" ry="8" fill="#F4C7A2" opacity="0.22"/>
+      <path d="M790,508 Q800,512 810,508" fill="none" stroke="#6E4133" stroke-width="2" stroke-linecap="round" opacity="0.46"/>
+
+      <!-- Left cheekbone warm highlight -->
+      <ellipse cx="708" cy="364" rx="28" ry="13" fill="#F7D2AE" opacity="0.34"/>
+
+      <!-- Deep tired under-eye hollows and bags -->
+      <path d="M694,328 C714,344 748,344 766,330" fill="#844B3C" opacity="0.24"/>
+      <path d="M696,331 C716,346 746,345 764,332" fill="none" stroke="#7A4537" stroke-width="2.7" stroke-linecap="round" opacity="0.68"/>
+      <path d="M708,342 C724,349 742,349 756,342" fill="none" stroke="#8C5844" stroke-width="1.9" stroke-linecap="round" opacity="0.42"/>
+
+      <path d="M834,330 C852,344 886,344 906,328" fill="#683B30" opacity="0.28"/>
+      <path d="M836,332 C854,345 884,346 904,331" fill="none" stroke="#65392F" stroke-width="2.7" stroke-linecap="round" opacity="0.72"/>
+      <path d="M844,342 C858,349 876,349 892,342" fill="none" stroke="#75473A" stroke-width="1.9" stroke-linecap="round" opacity="0.44"/>
+
+      <!-- Crow's feet -->
+      <g stroke="#7A493A" stroke-width="1.8" stroke-linecap="round" opacity="0.46" fill="none">
+        <path d="M690,304 L678,298"/>
+        <path d="M689,312 L677,314"/>
+        <path d="M910,304 L922,298"/>
+        <path d="M911,312 L923,314"/>
+      </g>
+
+      <!-- TIRED HEAVY-LIDDED EXPRESSIVE EYES -->
+      <g id="eyes">
+        <ellipse cx="732" cy="307" rx="40" ry="25" fill="#7D4A3B" opacity="0.24"/>
+        <ellipse cx="868" cy="307" rx="40" ry="25" fill="#613A30" opacity="0.28"/>
+
+        <!-- LEFT EYE -->
+        <g id="eye-left">
+          <path d="M697,308 C708,287 750,285 767,307 C752,326 709,327 697,308 Z" fill="#F4EBD8"/>
+          <g clip-path="url(#eyeLeftClip)">
+            <g class="pupil-group">
+              <circle cx="734" cy="310" r="14.5" fill="#3B2B22"/>
+              <circle cx="734" cy="310" r="11" fill="#523A2B"/>
+              <circle cx="734" cy="310" r="6.8" fill="#0F161A"/>
+              <circle cx="729" cy="305" r="2.8" fill="#FFF7E2"/>
+              <circle cx="739" cy="314" r="1.4" fill="#F5C85B" opacity="0.82"/>
+            </g>
+            <!-- Heavy resting tired upper eyelid hooding top ~32% of eye -->
+            <g class="eyelid-left">
+              <rect x="692" y="280" width="80" height="26" fill="#D59A74"/>
+              <line x1="692" y1="305" x2="772" y2="305" stroke="#10171B" stroke-width="5.2" stroke-linecap="round"/>
+            </g>
+          </g>
+          <!-- Outer upper contour and crease -->
+          <path d="M696,308 C708,288 749,286 768,307" fill="none" stroke="#10171B" stroke-width="4.2" stroke-linecap="round"/>
+          <path d="M700,313 C714,326 750,326 764,309" fill="none" stroke="#4D2D24" stroke-width="2.1" stroke-linecap="round" opacity="0.72"/>
+          <path d="M700,288 C718,277 746,276 765,288" fill="none" stroke="#7A4939" stroke-width="2.2" stroke-linecap="round" opacity="0.62"/>
+        </g>
+
+        <!-- RIGHT EYE -->
+        <g id="eye-right">
+          <path d="M833,307 C850,285 892,287 903,308 C891,327 848,326 833,307 Z" fill="#EFE4CE"/>
+          <g clip-path="url(#eyeRightClip)">
+            <g class="pupil-group">
+              <circle cx="866" cy="310" r="14.5" fill="#32241D"/>
+              <circle cx="866" cy="310" r="11" fill="#4B3527"/>
+              <circle cx="866" cy="310" r="6.8" fill="#0E1418"/>
+              <circle cx="861" cy="305" r="2.8" fill="#FFF7E2"/>
+              <circle cx="871" cy="314" r="1.4" fill="#F5C85B" opacity="0.78"/>
+            </g>
+            <g class="eyelid-right">
+              <rect x="828" y="280" width="80" height="26" fill="#BA8162"/>
+              <line x1="828" y1="305" x2="908" y2="305" stroke="#10171B" stroke-width="5.2" stroke-linecap="round"/>
+            </g>
+          </g>
+          <path d="M832,307 C851,286 892,288 904,308" fill="none" stroke="#10171B" stroke-width="4.2" stroke-linecap="round"/>
+          <path d="M836,309 C850,326 886,326 900,313" fill="none" stroke="#472820" stroke-width="2.1" stroke-linecap="round" opacity="0.76"/>
+          <path d="M835,288 C854,276 882,277 900,288" fill="none" stroke="#6E4133" stroke-width="2.2" stroke-linecap="round" opacity="0.64"/>
+        </g>
+      </g>
+
+      <!-- EXPRESSIVE ANIMATED EYEBROWS -->
+      <g id="eyebrows">
+        <g class="brow-left">
+          <path d="M684,266 C706,244 742,243 776,263 L772,274 C740,260 710,261 686,276 Z" fill="#141C21" stroke="#10171B" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M694,261 C714,249 742,249 766,262" fill="none" stroke="#3D4E59" stroke-width="2" stroke-linecap="round" opacity="0.58"/>
+        </g>
+        <g class="brow-right">
+          <path d="M824,268 C858,254 894,255 916,272 L914,281 C890,268 860,268 828,279 Z" fill="#121A1F" stroke="#10171B" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M836,267 C860,259 886,259 908,270" fill="none" stroke="#33434E" stroke-width="1.8" stroke-linecap="round" opacity="0.52"/>
+        </g>
+      </g>
+
+      <!-- Glabella frown lines -->
+      <g stroke="#85513D" stroke-width="2.2" stroke-linecap="round" opacity="0.52">
+        <line x1="792" y1="262" x2="794" y2="282"/>
+        <line x1="808" y1="264" x2="806" y2="280"/>
+      </g>
+
+      <!-- Sculpted angular editorial nose -->
+      <g id="nose">
+        <path d="M800,296 L826,386 L806,408 L792,402 Z" fill="#9E654B" opacity="0.5"/>
+        <path d="M792,294 L778,382 C770,388 766,396 774,402 C784,408 814,408 824,401 C834,394 830,385 820,380 L806,294 Z" fill="url(#noseBridge)"/>
+        <ellipse cx="792" cy="382" rx="11" ry="14" fill="#FAD7B7" opacity="0.45"/>
+        <path d="M791,304 C786,336 780,364 772,380 C764,388 765,398 775,402" fill="none" stroke="#10171B" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M778,402 C790,409 814,409 825,401 C834,395 832,385 823,380" fill="none" stroke="#10171B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <ellipse cx="783" cy="396" rx="5.5" ry="3.2" transform="rotate(-12 783 396)" fill="#4D2A20"/>
+        <ellipse cx="817" cy="396" rx="5.5" ry="3.2" transform="rotate(12 817 396)" fill="#44231B"/>
+        <path d="M793,412 L795,432 M807,412 L805,432" stroke="#8C5640" stroke-width="2" stroke-linecap="round" opacity="0.34"/>
+      </g>
+
+      <!-- MOUTH RIG -->
+      <g id="mouth-rig" clip-path="url(#mouthClip)">
+        <!-- Resting deadpan wry mouth -->
+        <g class="mouth-rest">
+          <path d="M760,446 Q784,441 800,445 Q816,441 840,444 Q822,451 800,450 Q778,452 760,446 Z" fill="#9E5E4B" opacity="0.65"/>
+          <path d="M757,448 Q780,444 800,448 Q821,450 842,442" fill="none" stroke="#10171B" stroke-width="4.2" stroke-linecap="round"/>
+          <path d="M756,445 Q753,450 757,454" fill="none" stroke="#7A4939" stroke-width="2.4" stroke-linecap="round" opacity="0.62"/>
+          <path d="M843,439 Q846,444 843,448" fill="none" stroke="#6E4133" stroke-width="2.4" stroke-linecap="round" opacity="0.62"/>
+          <path d="M778,457 Q800,462 820,456" fill="none" stroke="#F0B995" stroke-width="3.2" stroke-linecap="round" opacity="0.52"/>
+        </g>
+
+        <!-- Talking pose 1 -->
+        <g class="mouth-talk mouth-pose-1">
+          <path d="M760,447 Q800,440 840,445 Q824,458 800,458 Q776,458 760,447 Z" fill="#2A1212" stroke="#10171B" stroke-width="3.5" stroke-linejoin="round"/>
+          <path d="M770,446 Q800,444 830,445 L826,450 Q800,449 774,450 Z" fill="#F4EBD8"/>
+          <path d="M780,464 Q800,469 820,463" fill="none" stroke="#C88269" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+        </g>
+
+        <!-- Talking pose 2 -->
+        <g class="mouth-talk mouth-pose-2">
+          <path d="M761,445 Q800,439 839,444 C836,462 822,470 800,470 C778,470 764,462 761,445 Z" fill="#2B1012" stroke="#10171B" stroke-width="3.8" stroke-linejoin="round"/>
+          <path d="M768,445 Q800,442 832,445 L828,452 Q800,451 772,452 Z" fill="#F4EBD8"/>
+          <path d="M781,464 Q800,458 819,464 C814,469 786,469 781,464 Z" fill="#BC5A52"/>
+          <path d="M780,476 Q800,480 820,475" fill="none" stroke="#D19073" stroke-width="2.5" stroke-linecap="round" opacity="0.45"/>
+        </g>
+
+        <!-- Talking pose 3 -->
+        <g class="mouth-talk mouth-pose-3">
+          <path d="M765,442 Q800,436 835,442 C834,466 820,476 800,476 C780,476 766,466 765,442 Z" fill="#270E10" stroke="#10171B" stroke-width="3.8" stroke-linejoin="round"/>
+          <path d="M770,443 Q800,440 830,443 L826,451 Q800,450 774,451 Z" fill="#F4EBD8"/>
+          <path d="M778,466 Q800,456 822,466 C816,474 784,474 778,466 Z" fill="#C45D54"/>
+        </g>
+
+        <!-- Talking pose 4 -->
+        <g class="mouth-talk mouth-pose-4">
+          <ellipse cx="800" cy="454" rx="22" ry="15" fill="#2B1012" stroke="#10171B" stroke-width="3.8"/>
+          <path d="M784,447 Q800,444 816,447 L813,451 Q800,449 787,451 Z" fill="#F4EBD8"/>
+          <ellipse cx="800" cy="462" rx="12" ry="5" fill="#BD5950"/>
+        </g>
+      </g>
+
+      <!-- SCULPTED SWEPT-BACK DARK HAIR (crest top peak EXACTLY y=80) -->
+      <g id="hair-front">
+        <path d="M652,258 C628,224 622,174 646,136 C658,118 676,108 692,102 C718,86 756,80 802,80 C844,80 886,86 916,108 C932,120 946,130 956,144 C976,174 976,220 958,258 C948,284 940,300 936,310 L926,244 C912,212 882,194 840,190 C796,186 746,190 706,202 C682,210 672,226 668,246 L660,310 C654,296 650,278 652,258 Z" fill="url(#hairBase)" stroke="#10171B" stroke-width="4.5" stroke-linejoin="round"/>
+
+        <!-- Dynamic swept side-parted locks and bevel sheen -->
+        <path d="M668,144 C708,94 776,80 854,96 C888,104 916,120 934,144 C888,116 822,104 752,124 C716,134 688,154 672,178 Z" fill="url(#hairSheen)"/>
+        <path d="M686,186 C734,144 802,128 874,148 C908,156 930,174 940,196 C908,176 858,162 798,166 C754,169 714,182 686,204 Z" fill="url(#hairSheen)" opacity="0.84"/>
+
+        <!-- Tapered noir ink strand lines -->
+        <g fill="none" stroke="#080D10" stroke-width="3.6" stroke-linecap="round">
+          <path d="M694,168 C734,126 798,112 872,128"/>
+          <path d="M726,180 C772,150 832,144 900,164"/>
+          <path d="M666,206 C678,168 712,138 756,120"/>
+          <path d="M902,124 C938,154 948,198 942,248"/>
+          <path d="M686,118 C714,102 746,94 780,92"/>
+        </g>
+
+        <!-- Slight side-part notch accent and two loose tired strands -->
+        <path d="M706,124 Q716,110 732,102" fill="none" stroke="#536875" stroke-width="2.6" stroke-linecap="round" opacity="0.55"/>
+        <path d="M746,182 C736,206 724,226 716,240 C732,228 750,212 768,186 Z" fill="#131B20" stroke="#10171B" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M784,186 C780,204 774,218 766,226 C780,220 796,206 804,188 Z" fill="#172127" stroke="#10171B" stroke-width="1.8" stroke-linejoin="round"/>
+
+        <!-- Amber rim highlight on left edge of swept hair and soft rim right -->
+        <path d="M648,238 C630,196 634,154 662,124 C692,94 736,83 788,82" fill="none" stroke="#F5C85B" stroke-width="3.2" stroke-linecap="round" opacity="0.68"/>
+        <path d="M878,92 C916,104 944,128 958,162" fill="none" stroke="#F5C85B" stroke-width="2.4" stroke-linecap="round" opacity="0.44"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- 5. STUDIO DESK, EVIDENCE FOLDERS, COFFEE MUG AND MICROPHONE -->
+  <g id="desk-foreground">
+    <!-- Steaming ceramic coffee mug -->
+    <g id="coffee-mug">
+      <path class="steam-1" d="M388,540 C376,520 400,502 386,478 C378,464 388,450 394,440" fill="none" stroke="#F4EBD8" stroke-width="4" stroke-linecap="round" opacity="0.34"/>
+      <path class="steam-2" d="M408,542 C422,518 398,500 412,474 C420,458 408,446 402,438" fill="none" stroke="#F4EBD8" stroke-width="3.2" stroke-linecap="round" opacity="0.28"/>
+      <path d="M432,570 C454,568 456,608 430,612" fill="none" stroke="#DFD2B8" stroke-width="11" stroke-linecap="round"/>
+      <path d="M432,570 C454,568 456,608 430,612" fill="none" stroke="#10171B" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M364,554 L434,554 L430,624 C428,632 370,632 368,624 Z" fill="url(#mugGrad)" stroke="#10171B" stroke-width="3.8" stroke-linejoin="round"/>
+      <rect x="366" y="582" width="66" height="10" fill="#EF4238" opacity="0.88"/>
+      <ellipse cx="399" cy="554" rx="35" ry="9" fill="#F4EBD8" stroke="#10171B" stroke-width="3.5"/>
+      <ellipse cx="399" cy="555" rx="28" ry="5.5" fill="#2B1A12"/>
+      <path d="M380,554 Q399,550 416,554" fill="none" stroke="#F5C85B" stroke-width="1.4" opacity="0.5"/>
+    </g>
+
+    <!-- Full-bleed studio desk surface (y=632 to 900) -->
+    <rect x="0" y="632" width="1600" height="268" fill="url(#deskTop)"/>
+    <!-- Subtle dark leather blotter mat in center foreground -->
+    <path d="M460,664 L1140,664 L1200,886 L400,886 Z" fill="#10171B" opacity="0.58" stroke="#243138" stroke-width="2"/>
+    <rect x="0" y="632" width="1600" height="12" fill="url(#deskEdge)"/>
+    <line x1="0" y1="632" x2="1600" y2="632" stroke="#10171B" stroke-width="4"/>
+    <line x1="0" y1="644" x2="1600" y2="644" stroke="#080B0E" stroke-width="3"/>
+    <!-- Warm amber lamp reflection pools -->
+    <ellipse cx="265" cy="716" rx="340" ry="98" fill="url(#deskWarmPool)"/>
+    <ellipse cx="1290" cy="708" rx="290" ry="78" fill="url(#deskWarmPool)" opacity="0.65"/>
+
+    <!-- Left stacked evidence folders -->
+    <g id="folders-left">
+      <!-- Cast desk shadow -->
+      <ellipse cx="242" cy="806" rx="190" ry="54" fill="#05080B" opacity="0.55"/>
+      <path d="M72,642 L318,622 L386,748 L122,782 Z" fill="url(#folderDark)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M88,608 L174,598 L188,576 L278,566 L292,588 L338,582 L396,708 L138,746 Z" fill="url(#folderManila)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <!-- Protruding warm paper document with abstract bars (no text) -->
+      <path d="M126,574 L298,554 L318,622 L144,642 Z" fill="url(#folderCream)" stroke="#10171B" stroke-width="3" stroke-linejoin="round"/>
+      <g fill="#10171B" opacity="0.34">
+        <rect x="148" y="588" width="96" height="5" rx="2" transform="rotate(-6 148 588)"/>
+        <rect x="150" y="602" width="128" height="4" rx="2" transform="rotate(-6 150 602)"/>
+        <rect x="152" y="614" width="84" height="4" rx="2" transform="rotate(-6 152 614)"/>
+      </g>
+      <circle cx="272" cy="592" r="14" fill="none" stroke="#EF4238" stroke-width="3" opacity="0.86"/>
+      <circle cx="272" cy="592" r="6" fill="#EF4238" opacity="0.72"/>
+      <!-- Top closed manila folder -->
+      <path d="M58,690 L338,654 L418,798 L112,848 Z" fill="url(#folderManila)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M236,667 L294,659 L288,644 L238,650 Z" fill="#EF4238" stroke="#10171B" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M148,672 C146,660 158,658 160,670 L166,708" fill="none" stroke="#D2D5C8" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M114,834 L410,786" fill="none" stroke="#F4EBD8" stroke-width="3" opacity="0.6"/>
+      <path d="M116,842 L414,793" fill="none" stroke="#9B7F55" stroke-width="3" opacity="0.6"/>
+      <!-- Clasped red string tie looping button to button -->
+      <circle cx="238" cy="744" r="9" fill="#9E3E26" stroke="#10171B" stroke-width="2.5"/>
+      <path d="M180,674 Q202,718 234,740 Q254,756 218,766" fill="none" stroke="#EF4238" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+
+    <!-- Left brass banker's desk lamp with warm downward light spill -->
+    <g id="desk-lamp-left">
+      <polygon points="74,468 196,468 256,650 18,650" fill="url(#deskLampSpill)" opacity="0.62"/>
+      <ellipse cx="94" cy="492" rx="145" ry="125" fill="url(#amberHaloLeft)" opacity="0.52"/>
+      <ellipse cx="78" cy="696" rx="58" ry="18" fill="url(#brassMetal)" stroke="#10171B" stroke-width="3.5"/>
+      <path d="M74,690 L74,474 Q74,442 114,442 L138,442" fill="none" stroke="url(#brassMetal)" stroke-width="14" stroke-linecap="round"/>
+      <path d="M74,690 L74,474 Q74,442 114,442 L138,442" fill="none" stroke="#10171B" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M72,468 C82,422 184,422 198,468 Z" fill="url(#lampShade)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <ellipse cx="135" cy="468" rx="64" ry="12" fill="#FFF0BD" stroke="#10171B" stroke-width="3"/>
+      <path d="M100,446 Q135,432 168,444" fill="none" stroke="#FFE9A3" stroke-width="4" stroke-linecap="round" opacity="0.72"/>
+      <line x1="146" y1="476" x2="146" y2="516" stroke="#F5C85B" stroke-width="2"/>
+      <circle cx="146" cy="518" r="4" fill="#F5C85B" stroke="#10171B" stroke-width="1.5"/>
+    </g>
+
+    <!-- Right peeking folder stack and fountain pen -->
+    <g id="folders-right">
+      <ellipse cx="1364" cy="792" rx="176" ry="42" fill="#05080B" opacity="0.52"/>
+      <path d="M1238,654 L1516,678 L1496,818 L1202,786 Z" fill="url(#folderDark)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M1264,618 L1528,638 L1508,768 L1242,742 Z" fill="url(#folderManila)" stroke="#10171B" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M1320,602 L1456,612 L1446,668 L1312,658 Z" fill="url(#folderCream)" stroke="#10171B" stroke-width="3" stroke-linejoin="round"/>
+      <line x1="1334" y1="620" x2="1426" y2="626" stroke="#10171B" stroke-width="4" opacity="0.32"/>
+      <line x1="1332" y1="634" x2="1400" y2="639" stroke="#EF4238" stroke-width="4" opacity="0.58"/>
+      <circle cx="1294" cy="702" r="7" fill="#EF4238" stroke="#10171B" stroke-width="2"/>
+      <g transform="rotate(-14 1345 734)">
+        <rect x="1282" y="728" width="132" height="10" rx="4" fill="#10171B" stroke="#080C0F" stroke-width="2"/>
+        <rect x="1284" y="730" width="18" height="6" rx="2" fill="url(#brassMetal)"/>
+        <polygon points="1414,729 1434,733 1414,737" fill="url(#brassMetal)" stroke="#10171B" stroke-width="1.5"/>
+      </g>
+    </g>
+
+    <!-- Articulated Studio Broadcast Microphone -->
+    <g id="studio-microphone">
+      <!-- Subtle cast shadow on desk -->
+      <ellipse cx="1166" cy="866" rx="68" ry="18" fill="#05080B" opacity="0.55"/>
+      <!-- Coiled mic cable -->
+      <path d="M1076,652 C1116,690 1094,740 1144,774 C1184,802 1178,864 1230,900" fill="none" stroke="#0E1418" stroke-width="8" stroke-linecap="round"/>
+      <path d="M1076,652 C1116,690 1094,740 1144,774 C1184,802 1178,864 1230,900" fill="none" stroke="#30434E" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+
+      <!-- Desk clamp stand base -->
+      <rect x="1158" y="846" width="66" height="54" rx="6" fill="#172026" stroke="#090E11" stroke-width="3.5"/>
+      <rect x="1170" y="822" width="42" height="28" rx="4" fill="#23313A" stroke="#090E11" stroke-width="3"/>
+
+      <!-- Lower boom arm -->
+      <path d="M1192,832 L1116,678" fill="none" stroke="#10171B" stroke-width="26" stroke-linecap="round"/>
+      <path d="M1192,832 L1116,678" fill="none" stroke="#2D3D46" stroke-width="16" stroke-linecap="round"/>
+      <path d="M1186,824 L1114,680" fill="none" stroke="#536875" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+
+      <!-- Elbow pivot joint -->
+      <circle cx="1116" cy="678" r="19" fill="#182228" stroke="#0A0F12" stroke-width="4"/>
+      <circle cx="1116" cy="678" r="7" fill="url(#brassMetal)"/>
+
+      <!-- Upper boom arm -->
+      <path d="M1116,678 L1038,592" fill="none" stroke="#10171B" stroke-width="22" stroke-linecap="round"/>
+      <path d="M1116,678 L1038,592" fill="none" stroke="#25333B" stroke-width="13" stroke-linecap="round"/>
+      <path d="M1112,670 L1038,588" fill="none" stroke="#4D616C" stroke-width="2.6" stroke-linecap="round" opacity="0.65"/>
+
+      <!-- Mic capsule and shock yoke -->
+      <g transform="rotate(-24 1006 534)">
+        <path d="M968,538 C968,598 1044,598 1044,538" fill="none" stroke="#1B252C" stroke-width="12" stroke-linecap="round"/>
+        <path d="M968,538 C968,598 1044,598 1044,538" fill="none" stroke="#465A66" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+        <circle cx="964" cy="542" r="9" fill="#2A3840" stroke="#0A0F12" stroke-width="2.5"/>
+        <circle cx="1048" cy="542" r="9" fill="#2A3840" stroke="#0A0F12" stroke-width="2.5"/>
+        <circle cx="964" cy="542" r="3" fill="#F5C85B"/>
+        <circle cx="1048" cy="542" r="3" fill="#F5C85B"/>
+
+        <rect x="976" y="486" width="60" height="92" rx="14" fill="url(#micBody)" stroke="#0A0F12" stroke-width="4"/>
+        <path d="M978,526 L978,494 C978,470 1034,470 1034,494 L1034,526 Z" fill="url(#micGrille)" stroke="#0A0F12" stroke-width="3.5"/>
+        <path d="M978,526 L978,494 C978,470 1034,470 1034,494 L1034,526 Z" fill="url(#micMesh)"/>
+        <rect x="973" y="524" width="66" height="10" rx="3" fill="url(#brassMetal)" stroke="#0A0F12" stroke-width="2.5"/>
+        <circle class="tally-blink" cx="1006" cy="552" r="10" fill="url(#redTallyGlow)"/>
+        <circle class="tally-blink" cx="1006" cy="552" r="4" fill="#EF4238" stroke="#0A0F12" stroke-width="1.2"/>
+        <line x1="986" y1="490" x2="986" y2="564" stroke="#F5C85B" stroke-width="2.2" stroke-linecap="round" opacity="0.48"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- 6. AMBIENT DUST MOTES, VIGNETTE AND TACTILE EDITORIAL GRAIN -->
+  <g id="lighting-overlay" pointer-events="none">
+    <g fill="#FFE49C">
+      <circle class="mote" cx="318" cy="242" r="2.2" opacity="0.45"/>
+      <circle class="mote-b" cx="426" cy="318" r="1.8" opacity="0.38"/>
+      <circle class="mote" cx="284" cy="382" r="2.6" opacity="0.34"/>
+      <circle class="mote-b" cx="512" cy="204" r="1.6" opacity="0.36"/>
+      <circle class="mote" cx="1234" cy="212" r="2" opacity="0.38"/>
+      <circle class="mote-b" cx="1162" cy="296" r="2.2" opacity="0.3"/>
+      <circle class="mote" cx="1312" cy="272" r="1.6" opacity="0.42"/>
+    </g>
+
+    <rect width="1600" height="900" fill="url(#edgeVignette)"/>
+    <rect width="1600" height="900" fill="url(#topBottomVig)"/>
+    <rect width="1600" height="900" filter="url(#paperGrain)"/>
+  </g>
+</svg>
