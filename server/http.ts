@@ -4,17 +4,9 @@ import express, {
   type Request,
   type Response,
 } from "express";
-import { z } from "zod";
+import { CHAT_MESSAGE_LIMIT, type ChatMessage } from "../shared/types.js";
 import { Station, StationError } from "./station.js";
-
-const submitSchema = z.object({
-  topics: z.tuple([z.string().max(150), z.string().max(150)]),
-});
-const voteSchema = z.object({ id: z.string().uuid() });
-const producerSchema = z.object({
-  action: z.enum(["skip", "hold", "resume", "reject", "standby", "cut"]),
-  id: z.string().uuid().optional(),
-});
+import { chatSchema, producerSchema, stationSession, submitSchema, voteSchema } from "./station-input.js";
 
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -45,6 +37,7 @@ export function mountStation(
   app: express.Express,
   station: Station,
   secret?: string,
+  audienceOrigin?: string,
 ) {
   app.get("/producer", (req, res, next) => {
     if (producerAllowed(req)) return next();
@@ -70,9 +63,7 @@ export function mountStation(
   });
 
   function session(req: Request, res: Response) {
-    const cookie = req
-      .get("cookie")
-      ?.match(/(?:^|;\s*)davyjones_session=([a-f\d-]{36})(?:;|$)/i)?.[1];
+    const cookie = stationSession(req.get("cookie"));
     if (cookie) return cookie;
     const id = randomUUID();
     res.cookie("davyjones_session", id, {
@@ -84,9 +75,14 @@ export function mountStation(
     return id;
   }
 
-  api.get("/station", (req, res) =>
-    res.json(station.snapshot(session(req, res))),
-  );
+  const snapshot = (id: string) => ({ ...station.snapshot(id), audienceOrigin });
+
+  api.get("/station", (req, res) => {
+    res.json({
+      ...snapshot(session(req, res)),
+      chat: req.query.chat === "1" ? station.chatHistory() : undefined,
+    });
+  });
   api.get("/health", (_req, res) => res.json(station.health()));
   api.get("/history", (_req, res) =>
     res.json({ history: station.snapshot().history }),
@@ -113,29 +109,60 @@ export function mountStation(
       "X-Accel-Buffering": "no",
     });
     res.flushHeaders();
+    const includeChat = req.query.chat === "1";
     let waiting = false;
-    const send = () => {
+    let stationPending = false;
+    let chatPending = includeChat;
+    const flush = () => {
       if (res.destroyed || waiting) return;
-      const snapshot = station.snapshot(id);
-      waiting = !res.write(
-        `id: ${snapshot.sequence}\ndata: ${JSON.stringify(snapshot)}\n\n`,
-      );
+      let events = "";
+      if (stationPending) {
+        const current = snapshot(id);
+        events += `id: ${current.sequence}\ndata: ${JSON.stringify(current)}\n\n`;
+        stationPending = false;
+      }
+      if (chatPending) {
+        events += `event: chat-history\ndata: ${JSON.stringify(station.chatHistory())}\n\n`;
+        chatPending = false;
+      }
+      if (events) waiting = !res.write(events);
+    };
+    const send = () => {
+      stationPending = true;
+      flush();
+    };
+    const sendChat = (message: ChatMessage) => {
+      if (res.destroyed) return;
+      if (waiting) {
+        chatPending = true;
+        return;
+      }
+      waiting = !res.write(`event: chat-message\ndata: ${JSON.stringify(message)}\n\n`);
     };
     res.on("drain", () => {
       waiting = false;
-      send();
+      flush();
     });
     const unsubscribe = station.subscribe(send);
+    const unsubscribeChat = includeChat ? station.subscribeChat(sendChat) : undefined;
     const timer = setInterval(send, 5000);
     apiEventCount++;
     res.once("close", () => {
       apiEventCount--;
       clearInterval(timer);
       unsubscribe();
+      unsubscribeChat?.();
     });
     send();
   });
   let apiEventCount = 0;
+
+  api.post("/chat", (req, res) => {
+    const body = chatSchema.safeParse(req.body);
+    if (!body.success)
+      throw new StationError(400, `Enter a message of 1–${CHAT_MESSAGE_LIMIT} characters.`);
+    res.status(201).json(station.addChatMessage(session(req, res), body.data.text));
+  });
 
   api.post("/submit", (req, res) => {
     const body = submitSchema.safeParse(req.body);
@@ -147,7 +174,7 @@ export function mountStation(
     const id = session(req, res);
     const item = station.submit(
       body.data.topics,
-      req.socket.remoteAddress ?? "unknown",
+      req.ip ?? "unknown",
       id,
     );
     res.status(202).json({ ...item, item });
@@ -163,7 +190,7 @@ export function mountStation(
     if (!producerAllowed(req, secret))
       throw new StationError(401, "Producer authorization required.");
     const body = producerSchema.safeParse(req.body);
-    if (!body.success || (body.data.action === "reject" && !body.data.id))
+    if (!body.success)
       throw new StationError(
         400,
         "Provide a valid producer action and item ID for rejection.",

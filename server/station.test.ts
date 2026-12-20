@@ -7,6 +7,7 @@ import { test } from "node:test";
 import express from "express";
 import { samples } from "../shared/episodes.js";
 import { mountStation } from "./http.js";
+import { installProviders, prepare as providerPrepare } from "./providers.js";
 import { duration, Station } from "./station.js";
 
 test("five distinct samples and 30 minutes of accelerated coherent station playback", async () => {
@@ -229,5 +230,560 @@ test("invalid preparation falls back to the verified case and invokes the provid
     );
   } finally {
     await station.close();
+  }
+});
+
+function createWikiMock(options?: {
+  failTitles?: Set<string>;
+  redirects?: Record<string, string>;
+  bridgeFor?: (title: string) => string;
+}): typeof fetch {
+  let nextRev = 100;
+  const revToTitle = new Map<number, string>();
+  const titleToRev = new Map<string, number>();
+  return async (input) => {
+    const query = new URL(String(input)).searchParams;
+    if (query.get("list") === "recentchanges") {
+      return Response.json({ query: { recentchanges: [] } });
+    }
+    if (query.get("list") === "prefixsearch") {
+      return Response.json({ query: { prefixsearch: [] } });
+    }
+    if (query.get("list") === "backlinks") {
+      return Response.json({ query: { backlinks: [] } });
+    }
+    if (query.has("oldid")) {
+      const rev = Number(query.get("oldid"));
+      const title = revToTitle.get(rev) ?? "Unknown";
+      if (options?.failTitles?.has(title)) {
+        return Response.json({ parse: { title, links: [] } });
+      }
+      const bridge = options?.bridgeFor?.(title) ?? "Observatory";
+      if (query.get("prop") === "text") {
+        return Response.json({
+          parse: {
+            text: `<p>Connected via <a href="/wiki/${encodeURIComponent(bridge)}">${bridge}</a>.</p>`,
+          },
+        });
+      }
+      return Response.json({
+        parse: {
+          title,
+          links: [{ title: bridge, ns: 0 }],
+        },
+      });
+    }
+    const requested = (query.get("titles") ?? "").split("|").filter(Boolean);
+    const redirects: { from: string; to: string }[] = [];
+    const canonicalTitles = new Set<string>();
+    for (const raw of requested) {
+      const target = options?.redirects?.[raw] ?? raw;
+      if (target !== raw) redirects.push({ from: raw, to: target });
+      canonicalTitles.add(target);
+    }
+    const pages = [...canonicalTitles].map((title) => {
+      if (options?.failTitles?.has(title)) {
+        return { title, missing: true };
+      }
+      let revid = titleToRev.get(title);
+      if (!revid) {
+        revid = nextRev++;
+        titleToRev.set(title, revid);
+        revToTitle.set(revid, title);
+      }
+      return { title, revisions: [{ revid }] };
+    });
+    return Response.json({
+      query: {
+        ...(redirects.length ? { redirects } : {}),
+        pages,
+      },
+    });
+  };
+}
+
+async function waitForStation(
+  station: Station,
+  predicate: () => boolean,
+  timeoutMs = 2000,
+) {
+  if (predicate()) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error("Timed out waiting for station condition"));
+    }, timeoutMs);
+    const check = () => {
+      if (!predicate()) return;
+      stop();
+      clearTimeout(timer);
+      resolve();
+    };
+    const stop = station.subscribe(check);
+    check();
+  });
+}
+
+test("newsroom produce runs before prepare, rejects null, retains editorial metadata through validation and exposes editorial on queue snapshot", async () => {
+  let now = 2000;
+  let prepareCalls = 0;
+  let sawEditorialInPrepare = false;
+  const station = new Station({
+    path: ":memory:",
+    live: true,
+    now: () => now,
+    fetch: createWikiMock({
+      bridgeFor: (title) =>
+        title === "Observatory" ? "Astronomy" : "Observatory",
+    }),
+    prepare: async (episode) => {
+      prepareCalls++;
+      sawEditorialInPrepare = Boolean(
+        episode.editorial &&
+          episode.editorial.score > 0 &&
+          episode.editorial.pitches.length >= 3,
+      );
+      let start = 0;
+      const cues = episode.cues.map((cue, idx) => {
+        const durationMs = cue.durationMs + 100;
+        const nextCue = {
+          ...cue,
+          audioUrl: `/audio/synth-${idx}.wav`,
+          startMs: start,
+          durationMs,
+        };
+        start += durationMs;
+        return nextCue;
+      });
+      // Simulate a voice wrapper that omits `editorial` on the returned object:
+      const stripped = { ...episode, cues };
+      delete stripped.editorial;
+      return stripped;
+    },
+  });
+  try {
+    const accepted = station.submit(
+      ["Telescope", "Accordion"],
+      "client-a",
+      "viewer-a",
+    );
+    // Submitting the currently playing pair ("Formula One" x "Coffee") is rejected by newsroom.produce returning null:
+    const rejected = station.submit(
+      ["Formula One", "Coffee"],
+      "client-a",
+      "viewer-a",
+    );
+    await waitForStation(station, () => {
+      const q = station.snapshot("viewer-a").queue;
+      const a = q.find((entry) => entry.id === accepted.id);
+      const r = q.find((entry) => entry.id === rejected.id);
+      return a?.state === "ready" && r?.state === "rejected";
+    });
+
+    assert.equal(sawEditorialInPrepare, true);
+    assert.equal(prepareCalls, 1);
+
+    const snap = station.snapshot("viewer-a");
+    const queuedAccepted = snap.queue.find((entry) => entry.id === accepted.id);
+    const queuedRejected = snap.queue.find((entry) => entry.id === rejected.id);
+
+    assert.ok(queuedAccepted?.editorial);
+    assert.equal(typeof queuedAccepted.editorial.score, "number");
+    assert.ok(queuedAccepted.editorial.format.length > 0);
+    assert.ok(queuedAccepted.editorial.pitches.length >= 3);
+    assert.ok(queuedAccepted.editorial.reason.length > 0);
+
+    assert.equal(queuedRejected?.state, "rejected");
+    assert.match(queuedRejected?.error ?? "", /editorial/i);
+    assert.equal(queuedRejected?.editorial, undefined);
+
+    const nextEpisode = snap.next.find((ep) => ep.id === accepted.id);
+    assert.ok(nextEpisode?.editorial);
+    assert.deepEqual(nextEpisode.editorial, queuedAccepted.editorial);
+    assert.ok(
+      nextEpisode.cues.every((cue) => cue.audioUrl?.startsWith("/audio/synth-")),
+    );
+  } finally {
+    await station.close();
+  }
+});
+
+test("legacy paid OpenAI writer skips editorial episodes while preserving voice audio", async (t) => {
+  const keys = [
+    "PRODUCER_SECRET",
+    "AVATAR_ENABLED",
+    "PAID_REQUEST_LIMIT",
+    "OPENAI_API_KEY",
+    "WRITER_ENABLED",
+    "VOICE_ENABLED",
+  ] as const;
+  const previous = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  t.after(() => {
+    for (const k of keys) {
+      if (previous[k] === undefined) delete process.env[k];
+      else process.env[k] = previous[k];
+    }
+  });
+  Object.assign(process.env, {
+    PRODUCER_SECRET: "editorial-secret",
+    AVATAR_ENABLED: "false",
+    PAID_REQUEST_LIMIT: "5",
+    OPENAI_API_KEY: "fake-key",
+    WRITER_ENABLED: "true",
+    VOICE_ENABLED: "false",
+  });
+
+  const app = express();
+  app.use(express.json());
+  installProviders(app);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  const realFetch = global.fetch;
+  let openAiCalls = 0;
+  t.mock.method(global, "fetch", async () => {
+    openAiCalls++;
+    return Response.json({
+      output: [
+        {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: JSON.stringify({
+                theory: "Old paid writer overwrote the script.",
+                skeptic: "Old paid skeptic overwrote the rebuttal.",
+                evidenceIds: samples[0]!.evidence.map((e) => e.id),
+              }),
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const leaseRes = await realFetch(
+    `http://127.0.0.1:${address.port}/api/studio`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer editorial-secret",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  assert.equal(leaseRes.status, 200);
+
+  const editorialSample = {
+    ...structuredClone(samples[1]!),
+    origin: "researched" as const,
+    writer: "template" as const,
+    editorial: {
+      score: 86,
+      format: "heist",
+      pitches: ["Pitch one", "Pitch two", "Pitch three"],
+      reason: "Newsroom selected heist.",
+    },
+  };
+  const out = await providerPrepare(editorialSample);
+  assert.equal(openAiCalls, 0);
+  assert.deepEqual(out, editorialSample);
+
+  // Also verify Station's validation guard blocks any custom legacy writer returning writer="openai" from altering editorial script lines while keeping matching voice audio:
+  const station = new Station({
+    path: ":memory:",
+    live: true,
+    fetch: createWikiMock(),
+    prepare: async (ep) => {
+      const mutated = structuredClone(ep);
+      mutated.writer = "openai";
+      let offset = 0;
+      for (const cue of mutated.cues) {
+        cue.startMs = offset;
+        if (cue.shot === "cutaway") {
+          cue.text = "Our fictional theory? Tampered by legacy writer.";
+        } else {
+          cue.audioUrl = `/audio/${cue.id}.wav`;
+        }
+        offset += cue.durationMs;
+      }
+      return mutated;
+    },
+  });
+  try {
+    const item = station.submit(["Violin", "Lighthouse"], "client", "viewer");
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot().queue.find((q) => q.id === item.id)?.state ===
+        "ready",
+    );
+    const readyEp = station.snapshot().next.find((ep) => ep.id === item.id)!;
+    assert.equal(readyEp.writer, "template");
+    assert.ok(readyEp.editorial);
+    assert.ok(
+      readyEp.cues.every((c) => !c.text.includes("Tampered by legacy writer")),
+    );
+    const revealCue = readyEp.cues.find((c) => c.shot === "reveal")!;
+    assert.equal(revealCue.audioUrl, `/audio/${revealCue.id}.wav`);
+  } finally {
+    await station.close();
+  }
+});
+
+test("bounded concurrent preparation, redirect duplicate rejection, proactive buffer replenishment and durable restart recovery", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "davyjones-newsroom-"));
+  const dbPath = join(dir, "station.sqlite");
+  let now = 5_000;
+
+  let activePrepares = 0;
+  let maxConcurrentPrepares = 0;
+  const gates: (() => void)[] = [];
+  const gateWaiters = new Set<() => void>();
+  const waitForGates = async (count: number) => {
+    if (gates.length >= count) return;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        gateWaiters.delete(check);
+        reject(new Error(`Timed out waiting for ${count} prepare gates`));
+      }, 2000);
+      const check = () => {
+        if (gates.length < count) return;
+        gateWaiters.delete(check);
+        clearTimeout(timer);
+        resolve();
+      };
+      gateWaiters.add(check);
+    });
+  };
+
+  const wikiMock = createWikiMock({
+    failTitles: new Set(["Origami"]),
+    redirects: { "Fiddle instrument": "Violin" },
+    bridgeFor: () => "Venetian glass",
+  });
+
+  let station = new Station({
+    path: dbPath,
+    live: true,
+    now: () => now,
+    fetch: wikiMock,
+    concurrency: 2,
+    bufferSize: 3,
+    prepare: async (ep) => {
+      activePrepares++;
+      maxConcurrentPrepares = Math.max(maxConcurrentPrepares, activePrepares);
+      await new Promise<void>((resolve) => {
+        gates.push(resolve);
+        for (const notify of gateWaiters) notify();
+      });
+      activePrepares--;
+      let offset = 0;
+      return {
+        ...ep,
+        cues: ep.cues.map((c) => {
+          const next = {
+            ...c,
+            audioUrl: `/audio/${ep.id}-${c.id}.wav`,
+            startMs: offset,
+          };
+          offset += c.durationMs;
+          return next;
+        }),
+      };
+    },
+  });
+
+  try {
+    // 1. Submit 3 audience requests + 1 redirect duplicate; concurrency must stay bounded at 2
+    const s1 = station.submit(["Violin", "Lighthouse"], "c1", "v1");
+    const s2 = station.submit(["Telescope", "Sundial"], "c1", "v2");
+    const s3 = station.submit(["Bonsai", "Typewriter"], "c1", "v3");
+    const dupAlias = station.submit(
+      ["Fiddle instrument", "Lighthouse"],
+      "c2",
+      "v4",
+    );
+
+    await waitForGates(2);
+    assert.equal(activePrepares, 2);
+    assert.equal(maxConcurrentPrepares, 2);
+    assert.equal(
+      station.snapshot().queue.find((q) => q.id === s3.id)?.state,
+      "proposed",
+    );
+
+    // Release first two gates -> s3 and dupAlias run; dupAlias resolves to Violin x Lighthouse and is rejected as duplicate
+    gates.splice(0).forEach((release) => release());
+    await waitForGates(1);
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot().queue.find((q) => q.id === dupAlias.id)?.state ===
+          "rejected" &&
+        station.snapshot().queue.filter((q) => q.state === "ready").length ===
+          2,
+    );
+    assert.equal(maxConcurrentPrepares, 2);
+
+    // Close station while s3 is mid-synthesis and s1 & s2 are durable "ready" in SQLite!
+    await station.close();
+    gates.splice(0).forEach((release) => release());
+  } finally {
+    gates.splice(0).forEach((release) => release());
+    await station.close().catch(() => {});
+  }
+
+  // Advance clock past initial sample episode so restart immediately promotes durable ready episode
+  now += 120_000;
+  let postRestartPrepareCalls = 0;
+  let rejectFirstAuto = true;
+  station = new Station({
+    path: dbPath,
+    live: true,
+    now: () => now,
+    fetch: wikiMock,
+    concurrency: 2,
+    bufferSize: 3,
+    produce: (ep, recent) => {
+      // Simulate one editorial null rejection on an automatic suggestion to verify non-stalling recovery
+      if (
+        rejectFirstAuto &&
+        !(
+          (ep.topics[0] === "Bonsai" && ep.topics[1] === "Typewriter") ||
+          (ep.topics[0] === "Violin" && ep.topics[1] === "Lighthouse") ||
+          (ep.topics[0] === "Telescope" && ep.topics[1] === "Sundial")
+        )
+      ) {
+        rejectFirstAuto = false;
+        return null;
+      }
+      return {
+        ...ep,
+        editorial: {
+          score: 80 + (recent.length % 10),
+          format: recent[0]?.editorial?.format === "heist" ? "rivalry" : "heist",
+          pitches: ["Pitch A", "Pitch B", "Pitch C"],
+          reason: "Verified after restart",
+        },
+      };
+    },
+    prepare: async (ep) => {
+      postRestartPrepareCalls++;
+      return ep;
+    },
+  });
+
+  try {
+    const bootSnap = station.snapshot();
+    // Durable ready item s1 immediately went on air without re-running prepare, preserving its editorial & voice audio!
+    assert.deepEqual(bootSnap.episode.topics, ["Violin", "Lighthouse"]);
+    assert.ok(bootSnap.episode.editorial);
+    assert.ok(
+      bootSnap.episode.cues.every((c) => c.audioUrl?.startsWith("/audio/")),
+    );
+    // Durable ready item s2 stayed ready in the buffer without re-running prepare!
+    assert.equal(bootSnap.next[0]?.topics.join(" × "), "Telescope × Sundial");
+    assert.ok(bootSnap.next[0]?.editorial);
+    assert.equal(postRestartPrepareCalls, 0);
+
+    // Tick triggers proactive replenishment + re-runs any interrupted item up to bufferSize = 3
+    station.tick();
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot().queue.filter((q) => q.state === "ready").length >= 3,
+      3000,
+    );
+
+    const filled = station.snapshot();
+    const readyItems = filled.queue.filter((q) => q.state === "ready");
+    assert.equal(readyItems.length, 3);
+    const pairKeys = readyItems.map((q) =>
+      JSON.stringify(q.topics.map((t) => t.toLowerCase()).sort()),
+    );
+    assert.equal(new Set(pairKeys).size, 3);
+    assert.ok(readyItems.every((q) => Boolean(q.editorial)));
+  } finally {
+    await station.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("wikipedia research failures and corrupted checkpoints recover without blocking subsequent cases", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "davyjones-recover-"));
+  const dbPath = join(dir, "station.sqlite");
+  let now = 10_000;
+  let failNetwork = true;
+
+  const flakyWiki = createWikiMock({
+    bridgeFor: () => "Observatory",
+  });
+  const station = new Station({
+    path: dbPath,
+    live: true,
+    now: () => now,
+    concurrency: 2,
+    bufferSize: 2,
+    fetch: async (input, init) => {
+      if (failNetwork) throw new Error("Simulated Wikipedia outage");
+      return flakyWiki(input, init);
+    },
+  });
+
+  try {
+    const failedSub = station.submit(["Owl", "Glass"], "client-1", "viewer-1");
+    // Trigger proactive discovery during outage; consecutive failures should back off cleanly without hanging
+    station.tick();
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot("viewer-1").queue.find((q) => q.id === failedSub.id)
+          ?.state === "failed",
+    );
+
+    // Restore network and submit a valid case; queue must not be blocked by prior failures
+    failNetwork = false;
+    const recovered = station.submit(
+      ["Kite", "Paper"],
+      "client-1",
+      "viewer-1",
+    );
+    await waitForStation(
+      station,
+      () =>
+        station.snapshot("viewer-1").queue.find((q) => q.id === recovered.id)
+          ?.state === "ready",
+    );
+    const snap = station.snapshot("viewer-1");
+    const readyItem = snap.queue.find((q) => q.id === recovered.id);
+    assert.equal(readyItem?.state, "ready");
+    assert.ok(readyItem?.editorial);
+  } finally {
+    await station.close();
+  }
+
+  // Corrupt the SQLite checkpoint row and verify Station recovers to a playable state on boot
+  const { DatabaseSync } = await import("node:sqlite");
+  const rawDb = new DatabaseSync(dbPath);
+  rawDb.prepare("UPDATE checkpoint SET body = ? WHERE id = 1").run("{broken");
+  rawDb.close();
+
+  const rebooted = new Station({ path: dbPath, now: () => now });
+  try {
+    const snap = rebooted.snapshot();
+    assert.equal(snap.state, "playing");
+    assert.equal(snap.episode.id, "001");
+    assert.match(snap.lastError ?? "", /corrupted/i);
+  } finally {
+    await rebooted.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });

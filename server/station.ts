@@ -1,11 +1,19 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { makeEpisode, samples } from "../shared/episodes.js";
-import type { Episode, Evidence, StationSnapshot } from "../shared/types.js";
+import {
+  CHAT_HISTORY_LIMIT,
+  type ChatMessage,
+  type Editorial,
+  type Episode,
+  type Evidence,
+  type StationSnapshot,
+} from "../shared/types.js";
 import { EditFeed } from "./feed.js";
+import { produce as produceEditorial } from "./newsroom.js";
 import { safeTitle, safeTopics, titleKey, Wiki } from "./wiki.js";
 
 type QueueState =
@@ -26,6 +34,7 @@ type Item = {
   state: QueueState;
   error?: string;
   episode?: Episode;
+  editorial?: Editorial;
   automatic?: boolean;
 };
 type Checkpoint = {
@@ -38,6 +47,7 @@ type Checkpoint = {
   playingItem?: string;
   queue: Item[];
   history: Episode[];
+  attemptedPairs?: string[];
   lastError?: string;
 };
 
@@ -68,12 +78,20 @@ const active = (item: Item) =>
 export const duration = (episode: Episode) =>
   Math.max(1, ...episode.cues.map((cue) => cue.startMs + cue.durationMs));
 
+const editorialSchema = z.object({
+  score: z.number().finite(),
+  format: z.string(),
+  pitches: z.array(z.string()),
+  reason: z.string(),
+});
+
 const episodeSchema = z.object({
   id: z.string(),
   topics: z.tuple([z.string(), z.string()]),
   headline: z.string(),
   origin: z.enum(["sample", "researched"]),
   writer: z.enum(["authored", "template", "openai"]),
+  editorial: editorialSchema.optional(),
   evidence: z.array(
     z.object({
       id: z.string(),
@@ -108,6 +126,34 @@ const episodeSchema = z.object({
     )
     .min(1),
 });
+
+function verifyEpisode(
+  candidate: unknown,
+  template: Episode,
+  fallbackEditorial?: Editorial,
+): Episode | null {
+  const parsed = episodeSchema.safeParse(candidate);
+  if (!parsed.success) return null;
+  const ids = new Set(template.evidence.map((edge) => edge.id));
+  const cuesValid =
+    parsed.data.cues.every(
+      (cue, index, cues) =>
+        cue.evidenceIds.every((id) => ids.has(id)) &&
+        (index === 0
+          ? cue.startMs === 0
+          : cue.startMs >=
+            cues[index - 1]!.startMs + cues[index - 1]!.durationMs),
+    ) && duration(parsed.data) <= 120_000;
+  if (!cuesValid) return null;
+  const editorial = parsed.data.editorial ?? fallbackEditorial;
+  return {
+    ...template,
+    headline: parsed.data.headline,
+    writer: parsed.data.writer,
+    cues: parsed.data.cues,
+    ...(editorial ? { editorial } : {}),
+  };
+}
 
 function researchedEpisode(
   id: string,
@@ -169,17 +215,54 @@ export class StationError extends Error {
   }
 }
 
+export type StationQueueView = {
+  id: string;
+  topics: [string, string];
+  votes: number;
+  state: QueueState;
+  error?: string;
+  voted: boolean;
+  editorial?: Editorial;
+};
+
+export type StationOptions = {
+  path: string;
+  database?: StationDatabase;
+  backgroundTask?: (task: Promise<void>) => void;
+  wikiUserAgent?: string;
+  now?: () => number;
+  live?: boolean;
+  fetch?: typeof fetch;
+  prepare?: (episode: Episode) => Promise<Episode>;
+  produce?: (episode: Episode, recent: Episode[]) => Episode | null;
+  concurrency?: number;
+  bufferSize?: number;
+};
+
+export type StationDatabase = {
+  exec: (sql: string) => void;
+  prepare: (sql: string) => {
+    get: (...params: (string | number)[]) => Record<string, unknown> | undefined;
+    all: (...params: (string | number)[]) => Record<string, unknown>[];
+    run: (...params: (string | number)[]) => void;
+  };
+  close: () => void;
+  transactionSync?: (callback: () => void) => void;
+};
+
 export class Station {
-  private db: DatabaseSync;
+  private db: StationDatabase;
   private data: Checkpoint;
   private wiki: Wiki;
   private feed: EditFeed;
   private listeners = new Set<() => void>();
+  private chatListeners = new Set<(message: ChatMessage) => void>();
   private timer?: ReturnType<typeof setInterval>;
-  private preparing = false;
+  private activeTasks = new Map<string, Promise<void>>();
+  private discovering = false;
+  private suggestionFailures = 0;
   private closed = false;
   private nextSuggestionAt = 0;
-  private pending?: Promise<void>;
   private sampleChecks?: Promise<void>;
   private closing = new AbortController();
   private sampleStatus = new Map<
@@ -189,56 +272,103 @@ export class Station {
   private readonly now: () => number;
   private readonly live: boolean;
   private readonly prepare: (episode: Episode) => Promise<Episode>;
+  private readonly produce: (
+    episode: Episode,
+    recent: Episode[],
+  ) => Episode | null;
+  private readonly concurrency: number;
+  private readonly bufferSize: number;
+  private readonly backgroundTask?: StationOptions["backgroundTask"];
 
-  constructor(options: {
-    path: string;
-    now?: () => number;
-    live?: boolean;
-    fetch?: typeof fetch;
-    prepare?: (episode: Episode) => Promise<Episode>;
-  }) {
+  constructor(options: StationOptions) {
     this.now = options.now ?? Date.now;
     this.live = options.live ?? false;
     this.prepare = options.prepare ?? (async (episode) => episode);
-    if (options.path !== ":memory:")
-      mkdirSync(dirname(options.path), { recursive: true });
-    this.db = new DatabaseSync(options.path);
+    this.produce = options.produce ?? produceEditorial;
+    this.backgroundTask = options.backgroundTask;
+    this.concurrency = Math.max(
+      1,
+      Math.min(
+        4,
+        Math.trunc(
+          options.concurrency ??
+            (Number(process.env.STATION_PREPARE_CONCURRENCY) || 2),
+        ),
+      ),
+    );
+    this.bufferSize = Math.max(
+      1,
+      Math.min(
+        8,
+        Math.trunc(
+          options.bufferSize ?? (Number(process.env.STATION_READY_BUFFER) || 3),
+        ),
+      ),
+    );
+    if (options.database) {
+      this.db = options.database;
+    } else {
+      if (options.path !== ":memory:")
+        mkdirSync(dirname(options.path), { recursive: true });
+      this.db = new DatabaseSync(options.path);
+      this.db.exec("PRAGMA journal_mode = WAL");
+    }
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS checkpoint (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, cached_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS votes (item TEXT NOT NULL, session TEXT NOT NULL, PRIMARY KEY (item, session));
       CREATE TABLE IF NOT EXISTS submissions (client TEXT NOT NULL, submitted_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS submissions_time ON submissions(submitted_at);
+      CREATE TABLE IF NOT EXISTS chat (
+        id INTEGER PRIMARY KEY, session TEXT NOT NULL, author TEXT NOT NULL,
+        text TEXT NOT NULL, sent_at INTEGER NOT NULL
+      );
     `);
+    const freshCheckpoint = (): Checkpoint => ({
+      sequence: 0,
+      episode: samples[0]!,
+      sampleIndex: 0,
+      startedAtMs: this.now(),
+      heldMs: 0,
+      state: "playing",
+      queue: [],
+      history: [],
+      attemptedPairs: [],
+    });
     const saved = this.db
       .prepare("SELECT body FROM checkpoint WHERE id = 1")
       .get();
-    this.data = saved
-      ? (JSON.parse(String(saved.body)) as Checkpoint)
-      : {
-          sequence: 0,
-          episode: samples[0]!,
-          sampleIndex: 0,
-          startedAtMs: this.now(),
-          heldMs: 0,
-          state: "playing",
-          queue: [],
-          history: [],
+    if (saved) {
+      try {
+        const parsed = JSON.parse(String(saved.body)) as Checkpoint;
+        const validCurrent =
+          parsed &&
+          typeof parsed === "object" &&
+          Array.isArray(parsed.queue) &&
+          Array.isArray(parsed.history) &&
+          (parsed.episode?.id === "ident" ||
+            episodeSchema.safeParse(parsed.episode).success);
+        this.data = validCurrent
+          ? parsed
+          : {
+              ...freshCheckpoint(),
+              lastError: "Recovered from invalid station checkpoint.",
+            };
+      } catch {
+        this.data = {
+          ...freshCheckpoint(),
+          lastError: "Recovered from corrupted station checkpoint.",
         };
+      }
+    } else {
+      this.data = freshCheckpoint();
+    }
+    this.recoverCheckpoint();
     if (
       this.data.state === "playing" &&
       this.now() - this.data.startedAtMs >= duration(this.data.episode)
     ) {
       this.advance();
-    }
-    for (const item of this.data.queue) {
-      if (
-        ["researching", "writing", "validating", "synthesizing"].includes(
-          item.state,
-        )
-      )
-        item.state = "proposed";
     }
     this.wiki = new Wiki(options.fetch, {
       get: (key) => {
@@ -257,13 +387,76 @@ export class Station {
           "DELETE FROM cache WHERE key IN (SELECT key FROM cache ORDER BY cached_at DESC LIMIT -1 OFFSET 2000)",
         );
       },
-    });
+    }, options.wikiUserAgent);
     this.feed = new EditFeed(this.wiki, this.live);
     this.persist();
   }
 
+  private recoverCheckpoint() {
+    this.data.history = this.data.history
+      .filter((ep) => episodeSchema.safeParse(ep).success)
+      .slice(0, 20);
+    this.data.attemptedPairs = [
+      ...new Set(
+        (this.data.attemptedPairs ?? []).filter(
+          (entry): entry is string => typeof entry === "string",
+        ),
+      ),
+    ].slice(-120);
+    const seenIds = new Set<string>();
+    const seenActivePairs = new Set<string>();
+    const cleaned: Item[] = [];
+    for (const item of this.data.queue) {
+      if (
+        !item ||
+        typeof item.id !== "string" ||
+        seenIds.has(item.id) ||
+        !Array.isArray(item.topics) ||
+        item.topics.length !== 2
+      )
+        continue;
+      seenIds.add(item.id);
+      if (item.episode) {
+        const parsedEp = episodeSchema.safeParse(item.episode);
+        if (parsedEp.success) {
+          item.episode = parsedEp.data;
+          item.editorial ??= parsedEp.data.editorial;
+        } else {
+          delete item.episode;
+        }
+      }
+      if (item.editorial && !editorialSchema.safeParse(item.editorial).success) {
+        delete item.editorial;
+      }
+      if (
+        ["researching", "writing", "validating", "synthesizing"].includes(
+          item.state,
+        )
+      ) {
+        item.state = "proposed";
+        delete item.error;
+      } else if (item.state === "ready" && !item.episode) {
+        item.state = "proposed";
+        delete item.error;
+      } else if (
+        item.state === "playing" &&
+        item.id !== this.data.playingItem
+      ) {
+        item.state = "archived";
+      }
+      if (active(item)) {
+        const key = pairKey(item.topics);
+        if (seenActivePairs.has(key)) continue;
+        seenActivePairs.add(key);
+      }
+      cleaned.push(item);
+    }
+    this.data.queue = cleaned;
+  }
+
   start() {
     if (this.timer) return;
+    this.discovering = true;
     this.feed.start();
     if (this.live) this.sampleChecks = this.checkSamples();
     this.tick();
@@ -277,7 +470,8 @@ export class Station {
     clearInterval(this.timer);
     this.feed.close();
     this.listeners.clear();
-    await Promise.all([this.pending, this.sampleChecks]);
+    this.chatListeners.clear();
+    await Promise.allSettled([...this.activeTasks.values(), this.sampleChecks]);
     this.db.close();
   }
 
@@ -286,6 +480,36 @@ export class Station {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  subscribeChat(listener: (message: ChatMessage) => void) {
+    this.chatListeners.add(listener);
+    return () => this.chatListeners.delete(listener);
+  }
+
+  chatHistory(): ChatMessage[] {
+    return this.db
+      .prepare("SELECT id, author, text, sent_at AS sentAt FROM chat ORDER BY id DESC LIMIT ?")
+      .all(CHAT_HISTORY_LIMIT)
+      .reverse() as ChatMessage[];
+  }
+
+  addChatMessage(session: string, text: string): ChatMessage {
+    const sentAt = this.now();
+    const previous = this.db
+      .prepare("SELECT sent_at FROM chat WHERE session = ? ORDER BY id DESC LIMIT 1")
+      .get(session);
+    if (previous && sentAt - Number(previous.sent_at) < 1000)
+      throw new StationError(429, "Wait a second before sending another message.");
+    const author = "Guest " + createHash("sha256").update(session).digest("hex").slice(0, 6);
+    const inserted = this.db
+      .prepare("INSERT INTO chat (session, author, text, sent_at) VALUES (?, ?, ?, ?) RETURNING id")
+      .get(session, author, text, sentAt);
+    const id = Number(inserted?.id);
+    this.db.prepare("DELETE FROM chat WHERE id <= ?").run(id - CHAT_HISTORY_LIMIT);
+    const message = { id, author, text, sentAt };
+    for (const listener of this.chatListeners) listener(message);
+    return message;
   }
 
   private persist() {
@@ -351,12 +575,20 @@ export class Station {
 
   private sorted(state: QueueState) {
     return this.data.queue
-      .filter((item) => item.state === state)
-      .sort(
-        (a, b) =>
-          Number(Boolean(a.automatic)) - Number(Boolean(b.automatic)) ||
-          b.votes - a.votes,
-      );
+      .filter((item) => item.state === state && (state !== "ready" || Boolean(item.episode)))
+      .sort((a, b) => {
+        const autoDiff =
+          Number(Boolean(a.automatic)) - Number(Boolean(b.automatic));
+        if (autoDiff !== 0) return autoDiff;
+        const voteDiff = b.votes - a.votes;
+        if (voteDiff !== 0) return voteDiff;
+        if (a.automatic && b.automatic) {
+          const scoreA = a.editorial?.score ?? a.episode?.editorial?.score ?? 0;
+          const scoreB = b.editorial?.score ?? b.episode?.editorial?.score ?? 0;
+          if (scoreB !== scoreA) return scoreB - scoreA;
+        }
+        return 0;
+      });
   }
 
   snapshot(session = "") {
@@ -407,9 +639,62 @@ export class Station {
     } satisfies StationSnapshot & Record<string, unknown>;
   }
 
-  private view(item: Item, voted: boolean) {
+  private view(item: Item, voted: boolean): StationQueueView {
     const { id, topics, votes, state, error } = item;
-    return { id, topics, votes, state, error, voted };
+    const editorial = item.editorial ?? item.episode?.editorial;
+    return editorial
+      ? { id, topics, votes, state, error, voted, editorial }
+      : { id, topics, votes, state, error, voted };
+  }
+
+  private rememberPair(topics: [string, string]) {
+    const key = pairKey(topics);
+    const list = (this.data.attemptedPairs ?? []).filter(
+      (entry) => entry !== key,
+    );
+    list.push(key);
+    if (list.length > 120) list.splice(0, list.length - 120);
+    this.data.attemptedPairs = list;
+  }
+
+  private recentEpisodes(excludeId?: string): Episode[] {
+    const ready = this.sorted("ready")
+      .filter((item) => item.id !== excludeId && Boolean(item.episode))
+      .map((item) => item.episode!)
+      .reverse();
+    const current =
+      this.data.episode.id !== "ident" && this.data.episode.id !== excludeId
+        ? [this.data.episode]
+        : [];
+    const seen = new Set<string>();
+    const out: Episode[] = [];
+    for (const ep of [...ready, ...current, ...this.data.history]) {
+      if (!ep || ep.id === excludeId || seen.has(ep.id)) continue;
+      seen.add(ep.id);
+      out.push(ep);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+
+  private abortable<T>(promise: Promise<T>): Promise<T> {
+    if (this.closing.signal.aborted) {
+      return Promise.reject(new Error("Station stopped"));
+    }
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(new Error("Station stopped"));
+      this.closing.signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (value) => {
+          this.closing.signal.removeEventListener("abort", onAbort);
+          resolve(value);
+        },
+        (error) => {
+          this.closing.signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
+      );
+    });
   }
 
   submit(topics: [string, string], client: string, session: string) {
@@ -456,11 +741,22 @@ export class Station {
         429,
         "Too many submissions. Try again in a minute.",
       );
-    if (this.data.queue.filter(active).length >= 25)
-      throw new StationError(
-        429,
-        "The queue is full. Try again after the next case.",
+    if (this.data.queue.filter(active).length >= 25) {
+      const evictable = this.data.queue.findIndex(
+        (entry) =>
+          entry.automatic &&
+          entry.state === "proposed" &&
+          !this.activeTasks.has(entry.id),
       );
+      if (evictable >= 0) {
+        this.data.queue.splice(evictable, 1);
+      } else {
+        throw new StationError(
+          429,
+          "The queue is full. Try again after the next case.",
+        );
+      }
+    }
     const item: Item = {
       id: randomUUID(),
       topics,
@@ -471,6 +767,7 @@ export class Station {
     if (!this.live) {
       if (sample) {
         item.episode = sample;
+        item.editorial = sample.editorial;
         item.state = "ready";
       } else {
         item.state = "failed";
@@ -484,7 +781,7 @@ export class Station {
       this.data.queue.push(item);
       this.prune();
     });
-    this.tick();
+    this.schedule(this.discovering);
     return this.view(item, false);
   }
 
@@ -508,14 +805,25 @@ export class Station {
 
   private transaction(run: () => void) {
     const before = structuredClone(this.data);
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    const write = () => {
       run();
       this.data.sequence++;
       this.persist();
-      this.db.exec("COMMIT");
+    };
+    try {
+      if (this.db.transactionSync) {
+        this.db.transactionSync(write);
+      } else {
+        this.db.exec("BEGIN IMMEDIATE");
+        try {
+          write();
+          this.db.exec("COMMIT");
+        } catch (error) {
+          this.db.exec("ROLLBACK");
+          throw error;
+        }
+      }
     } catch (error) {
-      this.db.exec("ROLLBACK");
       this.data = before;
       throw error;
     }
@@ -539,6 +847,7 @@ export class Station {
     switch (action) {
       case "skip":
         this.advance();
+        this.schedule(this.discovering);
         return;
       case "hold":
         if (this.data.state !== "playing") return;
@@ -563,12 +872,16 @@ export class Station {
         const playing = item.state === "playing";
         item.state = "rejected";
         item.error = "Rejected by the producer.";
+        this.rememberPair(item.topics);
         if (playing) {
           this.data.playingItem = undefined;
           this.advance();
+          this.schedule(this.discovering);
           return;
         }
-        break;
+        this.publish();
+        this.schedule(this.discovering);
+        return;
       }
     }
     this.publish();
@@ -576,10 +889,13 @@ export class Station {
 
   private advance() {
     const { episode, playingItem, history } = this.data;
-    this.data.history = [
-      episode,
-      ...history.filter((entry) => entry.id !== episode.id),
-    ].slice(0, 20);
+    if (episode.id !== "ident") {
+      this.rememberPair(episode.topics);
+      this.data.history = [
+        episode,
+        ...history.filter((entry) => entry.id !== episode.id),
+      ].slice(0, 20);
+    }
     const prior = this.data.queue.find((item) => item.id === playingItem);
     if (prior) prior.state = "archived";
     const queued = this.sorted("ready")[0];
@@ -599,132 +915,323 @@ export class Station {
     this.publish();
   }
 
-  tick() {
+  tick(allowDiscovery = true) {
     if (this.closed) return;
+    this.discovering = allowDiscovery;
     if (
       this.data.state === "playing" &&
       this.now() - this.data.startedAtMs >= duration(this.data.episode)
     )
       this.advance();
-    if (!this.live || this.preparing) return;
-    let item: Item | undefined = this.sorted("proposed")[0];
-    if (
-      !item &&
-      this.sorted("ready").length < 2 &&
-      this.nextSuggestionAt <= this.now()
-    )
-      item = this.suggest();
-    if (!item) return;
-    this.preparing = true;
-    this.pending = this.research(item).finally(() => {
-      this.preparing = false;
-    });
+    this.schedule(allowDiscovery);
   }
 
-  private suggest() {
-    this.nextSuggestionAt = this.now() + 30_000;
-    const used = new Set(
-      [...this.data.history, this.data.episode].flatMap((episode) =>
-        episode.topics.map(titleKey),
-      ),
-    );
-    const titles = [
-      ...new Set([
-        ...this.feed.recent.map((edit) => edit.title),
-        ...safeTopics,
-      ]),
-    ].sort(
-      (a, b) => Number(used.has(titleKey(a))) - Number(used.has(titleKey(b))),
-    );
-    for (const [index, left] of titles.entries()) {
-      const right = titles
-        .slice(index + 1)
-        .find(
-          (title) =>
-            titleKey(left) !== titleKey(title) &&
-            !this.data.queue.some(
-              (item) => pairKey(item.topics) === pairKey([left, title]),
-            ),
-        );
-      if (!right) continue;
-      const item: Item = {
-        id: randomUUID(),
-        topics: [left, right],
-        votes: 0,
-        state: "proposed",
-        automatic: true,
-      };
-      this.data.queue.push(item);
-      this.prune();
-      return item;
+  nextBoundaryAt() {
+    if (this.data.state === "playing")
+      return this.data.startedAtMs + duration(this.data.episode);
+  }
+
+  refreshEditFeed() {
+    return this.feed.poll();
+  }
+
+  private schedule(allowDiscovery: boolean) {
+    if (this.closed || !this.live) return;
+    while (this.activeTasks.size < this.concurrency) {
+      let item = this.sorted("proposed").find(
+        (entry) => !this.activeTasks.has(entry.id),
+      );
+      if (!item && allowDiscovery) {
+        const readyCount = this.sorted("ready").length;
+        if (
+          readyCount + this.activeTasks.size < this.bufferSize &&
+          this.nextSuggestionAt <= this.now() &&
+          this.data.queue.filter(active).length < 25
+        ) {
+          item = this.suggest();
+        }
+      }
+      if (!item) break;
+      this.launch(item);
     }
   }
 
+  private launch(item: Item) {
+    const task = this.research(item).finally(() => {
+      this.activeTasks.delete(item.id);
+      if (!this.closed && !this.backgroundTask) {
+        this.schedule(this.discovering);
+      }
+    });
+    this.activeTasks.set(item.id, task);
+    this.backgroundTask?.(task);
+  }
+
+  private suggest() {
+    const recent = [
+      ...(this.data.episode.id !== "ident" ? [this.data.episode] : []),
+      ...this.data.history,
+    ];
+    const recentPairs = new Set(recent.map((ep) => pairKey(ep.topics)));
+    const queuedPairs = new Set(
+      this.data.queue.map((item) => pairKey(item.topics)),
+    );
+    const attempted = new Set(this.data.attemptedPairs ?? []);
+    const samplePairs = new Set(samples.map((ep) => pairKey(ep.topics)));
+
+    const topicPenalty = new Map<string, number>();
+    const addPenalty = (title: string, weight: number) => {
+      const key = titleKey(title);
+      topicPenalty.set(key, (topicPenalty.get(key) ?? 0) + weight);
+    };
+    for (const item of this.data.queue) {
+      if (!active(item)) continue;
+      addPenalty(item.topics[0], 100);
+      addPenalty(item.topics[1], 100);
+    }
+    for (const [idx, ep] of recent.entries()) {
+      const weight = idx === 0 ? 24 : idx < 5 ? 14 : 6;
+      addPenalty(ep.topics[0], weight);
+      addPenalty(ep.topics[1], weight);
+    }
+
+    const feedTitles = this.feed.recent
+      .map((edit) => edit.title)
+      .filter(safeTitle);
+    const offset =
+      safeTopics.length > 0
+        ? (this.data.sequence + (this.data.attemptedPairs?.length ?? 0) * 7) %
+          safeTopics.length
+        : 0;
+    const rotatedSafe = [
+      ...safeTopics.slice(offset),
+      ...safeTopics.slice(0, offset),
+    ].filter(safeTitle);
+
+    const byKey = new Map<
+      string,
+      { title: string; fromFeed: boolean; order: number }
+    >();
+    let order = 0;
+    for (const title of feedTitles) {
+      const key = titleKey(title);
+      if (!byKey.has(key)) {
+        byKey.set(key, { title, fromFeed: true, order: order++ });
+      }
+    }
+    for (const title of rotatedSafe) {
+      const key = titleKey(title);
+      if (!byKey.has(key)) {
+        byKey.set(key, { title, fromFeed: false, order: order++ });
+      }
+    }
+
+    const candidates = [...byKey.values()].sort((a, b) => {
+      const scoreA =
+        (topicPenalty.get(titleKey(a.title)) ?? 0) - (a.fromFeed ? 5 : 0);
+      const scoreB =
+        (topicPenalty.get(titleKey(b.title)) ?? 0) - (b.fromFeed ? 5 : 0);
+      return scoreA - scoreB || a.order - b.order;
+    });
+
+    const pickPair = (strict: boolean): [string, string] | undefined => {
+      let best: [string, string] | undefined;
+      let bestCost = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < candidates.length; i++) {
+        const left = candidates[i]!;
+        const leftKey = titleKey(left.title);
+        for (let j = i + 1; j < candidates.length; j++) {
+          const right = candidates[j]!;
+          const rightKey = titleKey(right.title);
+          if (leftKey === rightKey) continue;
+          const key = pairKey([left.title, right.title]);
+          if (queuedPairs.has(key) || recentPairs.has(key)) continue;
+          if (strict && (attempted.has(key) || samplePairs.has(key))) continue;
+          let cost =
+            (topicPenalty.get(leftKey) ?? 0) +
+            (topicPenalty.get(rightKey) ?? 0) +
+            (i + j) * 0.25;
+          if (left.fromFeed !== right.fromFeed) cost -= 6;
+          else if (left.fromFeed && right.fromFeed) cost -= 3;
+          if (samplePairs.has(key)) cost += 40;
+          if (attempted.has(key)) cost += 30;
+          if (cost < bestCost) {
+            bestCost = cost;
+            best = [left.title, right.title];
+            if (cost <= 0) return best;
+          }
+        }
+      }
+      return best;
+    };
+
+    const chosen = pickPair(true) ?? pickPair(false);
+    if (!chosen) {
+      this.nextSuggestionAt = this.now() + 30_000;
+      return;
+    }
+    const item: Item = {
+      id: randomUUID(),
+      topics: chosen,
+      votes: 0,
+      state: "proposed",
+      automatic: true,
+    };
+    this.rememberPair(chosen);
+    this.data.queue.push(item);
+    this.prune();
+    return item;
+  }
+
   private async research(item: Item) {
+    const stopped = () => this.closed || item.state === "rejected";
     const state = (value: QueueState) => {
-      if (this.closed || item.state === "rejected") return false;
+      if (stopped()) return false;
       item.state = value;
       this.publish();
       return true;
     };
+    const failAuto = () => {
+      if (!item.automatic) return;
+      this.suggestionFailures++;
+      if (this.suggestionFailures >= 4) {
+        const delay = Math.min(
+          30_000,
+          1_000 * 2 ** Math.min(5, this.suggestionFailures - 4),
+        );
+        this.nextSuggestionAt = Math.max(
+          this.nextSuggestionAt,
+          this.now() + delay,
+        );
+      }
+    };
     try {
+      this.rememberPair(item.topics);
       if (!state("researching")) return;
-      const result = await this.wiki.research(item.topics, this.data.history);
+      const result = await this.abortable(
+        this.wiki.research(item.topics, this.recentEpisodes(item.id)),
+      );
+      if (stopped()) return;
+      this.rememberPair(result.topics);
+      const resolvedKey = pairKey(result.topics);
+      const duplicate = this.data.queue.find(
+        (other) =>
+          other.id !== item.id &&
+          active(other) &&
+          pairKey(other.topics) === resolvedKey,
+      );
+      if (duplicate) {
+        if (!item.automatic && duplicate.automatic) {
+          duplicate.automatic = false;
+          duplicate.votes += item.votes;
+        }
+        item.error = "Duplicate of an active case in the queue.";
+        failAuto();
+        state("rejected");
+        return;
+      }
+      item.topics = result.topics;
       if (!state("writing")) return;
       const template = researchedEpisode(
         item.id,
         result.topics,
         result.evidence,
       );
-      let prepared = template;
+      const produced = this.produce(
+        structuredClone(template),
+        this.recentEpisodes(item.id),
+      );
+      if (produced === null) {
+        if (stopped()) return;
+        item.error = "Rejected by newsroom editorial review.";
+        failAuto();
+        state("rejected");
+        return;
+      }
+      const parsedEditorial = editorialSchema.safeParse(produced.editorial);
+      const validEditorial = parsedEditorial.success
+        ? parsedEditorial.data
+        : undefined;
+      const verifiedProduced = verifyEpisode(
+        produced,
+        template,
+        validEditorial,
+      );
+      const base: Episode =
+        verifiedProduced ??
+        (validEditorial ? { ...template, editorial: validEditorial } : template);
+      if (!verifiedProduced) {
+        this.data.lastError =
+          "Editorial output failed validation. Using the verified template.";
+      }
+      item.editorial = base.editorial;
+      if (!state("synthesizing")) return;
+      let prepared = base;
       let timeout: ReturnType<typeof setTimeout> | undefined;
-      let stop: (() => void) | undefined;
       try {
-        prepared = await Promise.race([
-          this.prepare(structuredClone(template)),
-          new Promise<never>((_, reject) => {
-            stop = () => reject(new Error("Station stopped"));
-            this.closing.signal.addEventListener("abort", stop, { once: true });
-            timeout = setTimeout(
-              () => reject(new Error("Provider preparation timed out")),
-              125_000,
-            );
-          }),
-        ]);
+        prepared = await this.abortable(
+          Promise.race([
+            this.prepare(structuredClone(base)),
+            new Promise<never>((_, reject) => {
+              timeout = setTimeout(
+                () => reject(new Error("Provider preparation timed out")),
+                125_000,
+              );
+            }),
+          ]),
+        );
       } catch {
-        if (!this.closed && item.state !== "rejected")
-          this.data.lastError =
-            "Provider preparation failed. Using the verified template.";
+        if (stopped()) return;
+        this.data.lastError =
+          "Provider preparation failed. Using the verified template.";
+        prepared = base;
       } finally {
         clearTimeout(timeout);
-        if (stop) this.closing.signal.removeEventListener("abort", stop);
       }
       if (!state("validating")) return;
-      const parsed = episodeSchema.safeParse(prepared);
-      const ids = new Set(template.evidence.map((edge) => edge.id));
-      const verified =
-        parsed.success &&
-        parsed.data.cues.every(
-          (cue, index, cues) =>
-            cue.evidenceIds.every((id) => ids.has(id)) &&
-            (index === 0
-              ? cue.startMs === 0
-              : cue.startMs >=
-                cues[index - 1]!.startMs + cues[index - 1]!.durationMs),
-        ) &&
-        duration(parsed.data) <= 120_000;
-      if (!verified)
+      let verified = verifyEpisode(prepared, template, base.editorial);
+      if (verified && base.editorial && verified.writer === "openai") {
+        const spokenById = new Map(verified.cues.map((cue) => [cue.id, cue]));
+        let offset = 0;
+        const restoredCues = base.cues.map((cue) => {
+          const spoken = spokenById.get(cue.id);
+          const keepVoice =
+            spoken && spoken.text === cue.text && spoken.durationMs > 0;
+          const durationMs = keepVoice ? spoken.durationMs : cue.durationMs;
+          const nextCue = {
+            ...cue,
+            ...(keepVoice && spoken.audioUrl
+              ? { audioUrl: spoken.audioUrl }
+              : {}),
+            startMs: offset,
+            durationMs,
+          };
+          offset += durationMs;
+          return nextCue;
+        });
+        verified = {
+          ...base,
+          cues: restoredCues,
+          editorial: verified.editorial ?? base.editorial,
+        };
+      }
+      if (!verified) {
         this.data.lastError =
           "Provider output failed validation. Using the verified template.";
-      item.episode = verified
-        ? { ...template, writer: parsed.data.writer, cues: parsed.data.cues }
-        : template;
+      }
+      item.episode = verified ?? base;
+      item.editorial = item.episode.editorial;
+      if (item.automatic) {
+        this.suggestionFailures = 0;
+        this.nextSuggestionAt = 0;
+      }
       state("ready");
     } catch (error) {
-      if (this.closed || item.state === "rejected") return;
+      if (stopped()) return;
       item.error =
         error instanceof Error ? error.message : "Case preparation failed.";
       this.data.lastError = item.error;
+      failAuto();
       state("failed");
     }
   }

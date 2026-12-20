@@ -29,6 +29,11 @@ const ev = (
   scope: "snapshot",
 });
 
+type ExchangeLine = {
+  id: string;
+  speaker: "host" | "skeptic";
+  text: string;
+};
 type Story = {
   id: string;
   topics: [string, string];
@@ -36,6 +41,7 @@ type Story = {
   theory: string;
   skeptic: string;
   art: string;
+  exchange?: ExchangeLine[];
 };
 const stories: Story[] = [
   {
@@ -47,6 +53,28 @@ const stories: Story[] = [
     skeptic:
       "That explains the noise. It explains absolutely nothing else, including why my cappuccino needs a tire warm-up.",
     art: "espresso",
+    exchange: [
+      {
+        id: "followup",
+        speaker: "host",
+        text: "Cold beans have zero grip in turn one. Nobody wants watery crema under heavy braking.",
+      },
+      {
+        id: "pushback",
+        speaker: "skeptic",
+        text: "It’s a café, not Monza. The barista wore a racing helmet just to hand me a scone.",
+      },
+      {
+        id: "escalation",
+        speaker: "host",
+        text: "Spill foam near the register and stewards throw a yellow flag. You respect the apex.",
+      },
+      {
+        id: "payoff",
+        speaker: "skeptic",
+        text: "They gave me a five-second penalty for ordering decaf. My receipt just lists sector times.",
+      },
+    ],
   },
   {
     id: "002",
@@ -57,6 +85,28 @@ const stories: Story[] = [
     skeptic:
       "A lovely resort. Shame about the guests who keep waddling into the steam room wearing formalwear.",
     art: "spa",
+    exchange: [
+      {
+        id: "followup",
+        speaker: "host",
+        text: "It is black-tie wellness. You cannot book a volcanic mud wrap dressed like an amateur.",
+      },
+      {
+        id: "pushback",
+        speaker: "skeptic",
+        text: "There are no towels, no lockers, and the concierge just regurgitated a whole sardine.",
+      },
+      {
+        id: "escalation",
+        speaker: "host",
+        text: "That is the complimentary tasting menu. Also, belly-sliding counts as a deep-tissue treatment.",
+      },
+      {
+        id: "payoff",
+        speaker: "skeptic",
+        text: "An emperor penguin bit my bathrobe and billed the robe to an active magma chamber.",
+      },
+    ],
   },
   {
     id: "003",
@@ -67,6 +117,28 @@ const stories: Story[] = [
     skeptic:
       "I checked the minutes. They are mostly fingerprints and one very urgent freezer alarm.",
     art: "treaty",
+    exchange: [
+      {
+        id: "followup",
+        speaker: "host",
+        text: "Diplomatic summits get tense at minus eighteen degrees. Those chocolate chips are classified wax seals.",
+      },
+      {
+        id: "pushback",
+        speaker: "skeptic",
+        text: "Half the delegates melted onto a waffle cone before anyone even ratified the sprinkles.",
+      },
+      {
+        id: "escalation",
+        speaker: "host",
+        text: "That is why neutral vanilla stepped in to broker a ceasefire inside the pint.",
+      },
+      {
+        id: "payoff",
+        speaker: "skeptic",
+        text: "The ceasefire collapsed at midnight. Somebody ate the peacekeeping forces straight out of the carton.",
+      },
+    ],
   },
   {
     id: "004",
@@ -77,6 +149,28 @@ const stories: Story[] = [
     skeptic:
       "The board has no pit lane. I checked twice, and the rook is still blocking traffic.",
     art: "chess",
+    exchange: [
+      {
+        id: "followup",
+        speaker: "host",
+        text: "That is called holding position. The rook was clearly saving fuel for a late-race castle.",
+      },
+      {
+        id: "pushback",
+        speaker: "skeptic",
+        text: "It only drives in straight lines. That is a traffic bollard, not a race strategist.",
+      },
+      {
+        id: "escalation",
+        speaker: "host",
+        text: "Wait until a pawn hits the back row and swaps onto fresh medium tires.",
+      },
+      {
+        id: "payoff",
+        speaker: "skeptic",
+        text: "They penalized the bishop for diagonal corner-cutting, and the king got towed for stalling on the grid.",
+      },
+    ],
   },
   {
     id: "005",
@@ -87,8 +181,33 @@ const stories: Story[] = [
     skeptic:
       "That’s not a delivery network. That’s a very confused lunch with a clipboard.",
     art: "dispatch",
+    exchange: [
+      {
+        id: "followup",
+        speaker: "host",
+        text: "Respect the mycelium. It routes every pepperoni slice with botanical precision and zero bathroom breaks.",
+      },
+      {
+        id: "pushback",
+        speaker: "skeptic",
+        text: "My box arrived forty minutes late, and the courier was just three bruised bananas in a helmet.",
+      },
+      {
+        id: "escalation",
+        speaker: "host",
+        text: "Peak tropical surge pricing. You should see what the yeast charges for rush delivery.",
+      },
+      {
+        id: "payoff",
+        speaker: "skeptic",
+        text: "I ordered garlic knots and got a soil sample. Who do I tip, the petri dish?",
+      },
+    ],
   },
 ];
+
+const speechMs = (text: string) =>
+  Math.max(3000, text.trim().split(/\s+/).length * 430 + 1000);
 
 function cues(story: Story, evidence: Evidence[]): Cue[] {
   const [left, right] = story.topics;
@@ -112,6 +231,21 @@ function cues(story: Story, evidence: Evidence[]): Cue[] {
     durationMs,
   });
   const shared = evidence.length === 2 && evidence[0].to === evidence[1].to;
+  let nextStart = 48500;
+  const exchangeCues = (story.exchange ?? []).map((line) => {
+    const durationMs = speechMs(line.text);
+    const cue = common(
+      line.id,
+      line.speaker === "host" ? "studio" : "skeptic",
+      line.speaker,
+      line.speaker === "host" ? "fiction" : "correction",
+      line.text,
+      nextStart,
+      durationMs,
+    );
+    nextStart += durationMs;
+    return cue;
+  });
   return [
     common(
       "question",
@@ -172,13 +306,14 @@ function cues(story: Story, evidence: Evidence[]): Cue[] {
       38500,
       10000,
     ),
+    ...exchangeCues,
     common(
       "verdict",
       "verdict",
       "host",
       "fiction",
       `${shared ? "Two real links." : "A real path."} Zero evidence for that theory. What should we investigate next?`,
-      48500,
+      nextStart,
       10500,
       evidence.map((x) => x.id),
     ),
@@ -244,24 +379,26 @@ export const samples: Episode[] = stories.map((story) => {
   };
 });
 
+const padding: Record<string, number> = {
+  question: 1250,
+  trail: 900,
+  lead: 80,
+  reveal: 2700,
+  theory: 1250,
+  skeptic: 1200,
+  verdict: 1900,
+};
+
 for (const episode of samples) {
   let start = 0;
   for (const cue of episode.cues) {
     const name = episode.id + "-" + cue.id;
-    const ms = (durations as Record<string, number>)[name];
-    cue.audioUrl = "/voices/" + name + ".mp3";
     cue.startMs = start;
-    cue.durationMs =
-      ms +
-      ({
-        question: 1250,
-        trail: 900,
-        lead: 80,
-        reveal: 2700,
-        theory: 1250,
-        skeptic: 1200,
-        verdict: 1900,
-      }[cue.id] ?? 700);
+    if (Object.hasOwn(durations, name)) {
+      const ms = (durations as Record<string, number>)[name]!;
+      cue.audioUrl = "/voices/" + name + ".mp3";
+      cue.durationMs = ms + (padding[cue.id] ?? 700);
+    }
     start += cue.durationMs;
   }
 }

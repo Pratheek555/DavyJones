@@ -19,6 +19,7 @@ test("broadcast compositions", async ({ page, request }) => {
             ),
           );
         }
+        addEventListener() {}
         close() {}
       },
     });
