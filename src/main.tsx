@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, memo } from "react";
+import { useState, useRef, useEffect, useMemo, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Volume2,
@@ -49,6 +49,8 @@ import {
   safeLabel,
 } from "./editorial";
 import { Producer } from "./Producer";
+import { CaseFiles } from "./CaseFiles";
+import { buildCaseReports, caseFileHref } from "../shared/case-reports";
 import {
   AudiencePage,
   AudienceQueue,
@@ -302,6 +304,93 @@ function App() {
     [drawer, inspect] = useState<ViewEpisode>(),
     [full, F] = useState(false);
   const [query, setQuery] = useState("");
+  const [fileQuery, setFileQuery] = useState("");
+  const [hash, setHash] = useState(location.hash);
+  const onFiles =
+    !studio &&
+    !producer &&
+    (hash === "#case-files" || hash.startsWith("#case-files/"));
+  const [archived, setArchived] = useState<ViewEpisode[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState(false);
+  const [directCase, setDirectCase] = useState<ViewEpisode>();
+  const [directPending, setDirectPending] = useState(false);
+  const archiveRequest = useRef<AbortController>(null);
+  const loadArchive = async (before?: number) => {
+    archiveRequest.current?.abort();
+    const controller = new AbortController();
+    archiveRequest.current = controller;
+    setArchiveBusy(true);
+    setArchiveError(false);
+    try {
+      const response = await fetch(
+        "/api/case-files" + (before ? "?before=" + before : ""),
+        { signal: controller.signal },
+      );
+      if (!response.ok) throw Error("Archive unavailable");
+      const {
+        episodes,
+        next,
+      }: { episodes: ViewEpisode[]; next: number | null } =
+        await response.json();
+      if (controller.signal.aborted) return;
+      setArchived((current) => (before ? [...current, ...episodes] : episodes));
+      setCursor(next);
+    } catch {
+      if (!controller.signal.aborted) setArchiveError(true);
+    } finally {
+      if (!controller.signal.aborted) setArchiveBusy(false);
+    }
+  };
+  useEffect(() => {
+    const navigate = () => setHash(location.hash);
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  useEffect(() => {
+    if (!onFiles) return;
+    void loadArchive();
+    return () => archiveRequest.current?.abort();
+  }, [onFiles]);
+  const reports = useMemo(
+    () =>
+      buildCaseReports([
+        ...(s?.episode ? [s.episode] : []),
+        ...(local ? [local.e] : []),
+        ...(s?.history ?? []),
+        ...archived,
+        ...(directCase ? [directCase] : []),
+        ...samples,
+      ]),
+    [s?.episode, s?.history, local, archived, directCase],
+  );
+  const unknownFile =
+    onFiles &&
+    hash.startsWith("#case-files/") &&
+    !reports.some(({ id }) => caseFileHref(id) === hash);
+  useEffect(() => {
+    if (!unknownFile) {
+      setDirectPending(false);
+      return;
+    }
+    const encodedId = hash.slice("#case-files/".length);
+    if (!/^[\w-]+$/.test(encodedId)) return;
+    const controller = new AbortController();
+    setDirectPending(true);
+    fetch("/api/case-files/" + encodedId, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.ok) {
+          const { episode } = await response.json();
+          if (!controller.signal.aborted) setDirectCase(episode);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setDirectPending(false);
+      });
+    return () => controller.abort();
+  }, [hash, unknownFile]);
   const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1100);
   const [light, setLight] = useState(
     () => localStorage.getItem("channel-theme") === "light",
@@ -338,7 +427,7 @@ function App() {
   const av = useSound(
     c,
     ms,
-    sound && playing,
+    sound && playing && !onFiles,
     String(local?.start ?? s?.startedAtMs) + ":" + (c?.id ?? ""),
   );
   useEffect(() => {
@@ -637,27 +726,47 @@ function App() {
             Davy <span>Jones</span>
           </a>
         </div>
-        <nav>
-          <a className="live-tab" href="#live" onClick={showLive}>
+        <nav aria-label="Channel">
+          <a
+            href="#live"
+            onClick={showLive}
+            aria-current={!onFiles && hash !== "#replays" ? "page" : undefined}
+          >
             <Radio size={17} />
             Live
           </a>
-          <a href="#replays">Replays</a>
+          <a
+            href="#replays"
+            aria-current={hash === "#replays" ? "page" : undefined}
+          >
+            Replays
+          </a>
+          <a
+            className="files-tab"
+            href="#case-files"
+            aria-current={onFiles ? "page" : undefined}
+          >
+            <BookOpen size={16} />
+            Case Files
+          </a>
         </nav>
         <form
           className="search"
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            document.getElementById("replays")?.scrollIntoView();
+            if (onFiles) location.hash = "case-files";
+            else document.getElementById("replays")?.scrollIntoView();
           }}
         >
           <input
             type="search"
-            aria-label="Search cases"
-            value={query}
-            placeholder="Search cases"
-            onChange={(event) => setQuery(event.target.value)}
+            aria-label={onFiles ? "Search case files" : "Search cases"}
+            value={onFiles ? fileQuery : query}
+            placeholder={onFiles ? "Search case files" : "Search cases"}
+            onChange={(event) =>
+              (onFiles ? setFileQuery : setQuery)(event.target.value)
+            }
           />
           <button aria-label="Search">
             <Search size={18} />
@@ -687,58 +796,89 @@ function App() {
         )}
         <Rail s={s} close={() => setRailOpen(false)} />
         <main className="channel">
-          <div className="hero" id="live">
-            {player}
-            <Chat
-              messages={chat}
-              offline={!chatConnected}
-              viewers={s.viewerCount}
-              episode={s.episode}
+          {onFiles ? (
+            <CaseFiles
+              reports={reports}
+              query={fileQuery}
+              clear={() => setFileQuery("")}
+              detailPending={directPending || archiveBusy}
+              archiveBusy={archiveBusy}
+              archiveError={archiveError}
+              loadOlder={
+                cursor !== null || archiveError
+                  ? () => void loadArchive(cursor ?? undefined)
+                  : undefined
+              }
+              play={(episode) => {
+                replay({ e: episode, start: now });
+                location.hash = "live";
+                window.scrollTo(0, 0);
+              }}
             />
-          </div>
-          <div className="info">
-            <div className="about">
-              <h1>{label(e)}</h1>
-              <div className="byline">
-                <b>Davy Jones</b>
-                <span>Case {e.id.slice(0, 6)}</span>
-                <span>
-                  {e.origin === "sample" ? "Sample case" : "Wikipedia research"}
-                  {editorial?.format
-                    ? " · " + formatLabel(editorial.format)
-                    : ""}
-                </span>
+          ) : (
+            <>
+              <div className="hero" id="live">
+                {player}
+                <Chat
+                  messages={chat}
+                  offline={!chatConnected}
+                  viewers={s.viewerCount}
+                  episode={s.episode}
+                />
               </div>
-            </div>
-            <div className="case-actions">
-              {!offline && s.viewerCount !== undefined && (
-                <span className="audience">
-                  <Users size={16} />
-                  {s.viewerCount} {s.viewerCount === 1 ? "viewer" : "viewers"}
-                </span>
-              )}
-              {local && (
-                <button className="primary" onClick={showLive}>
-                  <ArrowLeft size={16} />
-                  Return to live
-                </button>
-              )}
-              <button onClick={open}>
-                <BookOpen size={16} />
-                Sources ({e.evidence?.length ?? 0})
-              </button>
-            </div>
-          </div>
-          <Archive
-            cases={results}
-            query={query.trim()}
-            clear={() => setQuery("")}
-            disabled={ident}
-            play={(episode) => {
-              replay({ e: episode, start: now });
-              window.scrollTo(0, 0);
-            }}
-          />
+              <div className="info">
+                <div className="about">
+                  <h1>{label(e)}</h1>
+                  <div className="byline">
+                    <b>Davy Jones</b>
+                    <span>Case {e.id.slice(0, 6)}</span>
+                    <span>
+                      {e.origin === "sample"
+                        ? "Sample case"
+                        : "Wikipedia research"}
+                      {editorial?.format
+                        ? " · " + formatLabel(editorial.format)
+                        : ""}
+                    </span>
+                  </div>
+                </div>
+                <div className="case-actions">
+                  {!offline && s.viewerCount !== undefined && (
+                    <span className="audience">
+                      <Users size={16} />
+                      {s.viewerCount}{" "}
+                      {s.viewerCount === 1 ? "viewer" : "viewers"}
+                    </span>
+                  )}
+                  {local && (
+                    <button className="primary" onClick={showLive}>
+                      <ArrowLeft size={16} />
+                      Return to live
+                    </button>
+                  )}
+                  <button onClick={open}>
+                    <BookOpen size={16} />
+                    Sources ({e.evidence?.length ?? 0})
+                  </button>
+                  {!ident && (
+                    <a className="read-file" href={caseFileHref(e.id)}>
+                      Read case file
+                    </a>
+                  )}
+                </div>
+              </div>
+              <Archive
+                cases={results}
+                query={query.trim()}
+                clear={() => setQuery("")}
+                disabled={ident}
+                play={(episode) => {
+                  replay({ e: episode, start: now });
+                  window.scrollTo(0, 0);
+                }}
+              />
+            </>
+          )}
         </main>
       </div>
       {drawer && <Sources e={drawer} close={() => inspect(undefined)} />}

@@ -323,6 +323,9 @@ export class Station {
         id INTEGER PRIMARY KEY, session TEXT NOT NULL, author TEXT NOT NULL,
         text TEXT NOT NULL, sent_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS case_archive (
+        position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, body TEXT NOT NULL
+      );
     `);
     const freshCheckpoint = (): Checkpoint => ({
       sequence: 0,
@@ -364,6 +367,7 @@ export class Station {
       this.data = freshCheckpoint();
     }
     this.recoverCheckpoint();
+    this.writeTransaction(() => this.backfillArchive());
     if (
       this.data.state === "playing" &&
       this.now() - this.data.startedAtMs >= duration(this.data.episode)
@@ -518,6 +522,33 @@ export class Station {
       .run(JSON.stringify(this.data));
   }
 
+  private archiveEpisode(episode: Episode) {
+    if (episode.origin !== "researched") return;
+    this.db
+      .prepare(
+        "INSERT INTO case_archive (id, body) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+      )
+      .run(episode.id, JSON.stringify(episode));
+  }
+
+  private backfillArchive() {
+    const { episode, history, queue } = this.data;
+    const ordered = [...history].reverse();
+    const known = new Set([...ordered, episode].map((entry) => entry.id));
+    // Queue-only cases lack a saved broadcast order. Retain their queue order
+    // ahead of the cases whose order is preserved in history.
+    for (const item of queue) {
+      if (
+        item.state === "archived" &&
+        item.episode &&
+        !known.has(item.episode.id)
+      )
+        this.archiveEpisode(item.episode);
+    }
+    for (const entry of ordered) this.archiveEpisode(entry);
+    this.archiveEpisode(episode);
+  }
+
   private publish() {
     this.data.sequence++;
     this.persist();
@@ -563,14 +594,49 @@ export class Station {
   }
 
   case(id: string) {
-    return [
+    if (this.data.episode.id === id) return this.data.episode;
+    return this.publicCase(id) ?? this.data.queue.find((item) => item.episode?.id === id)?.episode;
+  }
+
+  publicCase(id: string) {
+    if (id === "ident") return;
+    const retained = [
       this.data.episode,
       ...this.data.history,
-      ...this.data.queue.flatMap((item) =>
-        item.episode ? [item.episode] : [],
-      ),
       ...samples,
     ].find((episode) => episode.id === id);
+    if (retained) return retained;
+    const row = this.db
+      .prepare("SELECT body FROM case_archive WHERE id = ?")
+      .get(id);
+    return row ? (JSON.parse(String(row.body)) as Episode) : undefined;
+  }
+
+  caseFiles(before?: unknown): { episodes: Episode[]; next: number | null } {
+    let cursor: number | undefined;
+    if (before !== undefined) {
+      if (
+        typeof before === "number" ||
+        (typeof before === "string" && /^[1-9]\d*$/.test(before))
+      )
+        cursor = Number(before);
+      if (cursor === undefined || !Number.isSafeInteger(cursor) || cursor < 1)
+        throw new StationError(400, "Invalid case files cursor.");
+    }
+    const pageSize = 50;
+    const rows =
+      cursor === undefined
+        ? this.db
+            .prepare("SELECT position, body FROM case_archive ORDER BY position DESC LIMIT ?")
+            .all(pageSize + 1)
+        : this.db
+            .prepare("SELECT position, body FROM case_archive WHERE position < ? ORDER BY position DESC LIMIT ?")
+            .all(cursor, pageSize + 1);
+    const page = rows.slice(0, pageSize);
+    return {
+      episodes: page.map((row) => JSON.parse(String(row.body)) as Episode),
+      next: rows.length > pageSize ? Number(page.at(-1)!.position) : null,
+    };
   }
 
   private sorted(state: QueueState) {
@@ -803,26 +869,29 @@ export class Station {
     return this.view(item, true);
   }
 
+  private writeTransaction(write: () => void) {
+    if (this.db.transactionSync) {
+      this.db.transactionSync(write);
+      return;
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      write();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   private transaction(run: () => void) {
     const before = structuredClone(this.data);
-    const write = () => {
-      run();
-      this.data.sequence++;
-      this.persist();
-    };
     try {
-      if (this.db.transactionSync) {
-        this.db.transactionSync(write);
-      } else {
-        this.db.exec("BEGIN IMMEDIATE");
-        try {
-          write();
-          this.db.exec("COMMIT");
-        } catch (error) {
-          this.db.exec("ROLLBACK");
-          throw error;
-        }
-      }
+      this.writeTransaction(() => {
+        run();
+        this.data.sequence++;
+        this.persist();
+      });
     } catch (error) {
       this.data = before;
       throw error;
@@ -888,6 +957,10 @@ export class Station {
   }
 
   private advance() {
+    this.transaction(() => this.advancePlayback());
+  }
+
+  private advancePlayback() {
     const { episode, playingItem, history } = this.data;
     if (episode.id !== "ident") {
       this.rememberPair(episode.topics);
@@ -902,6 +975,7 @@ export class Station {
     if (queued?.episode) {
       queued.state = "playing";
       this.data.episode = queued.episode;
+      this.archiveEpisode(queued.episode);
     } else {
       this.data.sampleIndex = (this.data.sampleIndex + 1) % samples.length;
       if (samples[this.data.sampleIndex]?.id === episode.id)
@@ -912,7 +986,6 @@ export class Station {
     this.data.startedAtMs = this.now();
     this.data.state = "playing";
     this.data.heldMs = 0;
-    this.publish();
   }
 
   tick(allowDiscovery = true) {
